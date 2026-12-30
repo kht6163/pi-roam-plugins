@@ -1,0 +1,7 @@
+{
+	"$schema": "https://pi.dev/schemas/pi-roam-plugin.schema.json",
+	"name": "kht6163.test-forwards",
+	"version": "0.0.0",
+	"title": "Test forwards",
+	"description": "A stand-in for Radius's port forwards, for this repository's tests."
+}

@@ -5,6 +5,7 @@
 | 플러그인 | 하는 일 |
 | --- | --- |
 | [Early compaction](plugins/compaction/README.md) (`kht6163.compaction`) | 정한 토큰 수에서 대화를 압축합니다. 모든 모델에 한 번에, 또는 모델마다 따로 정합니다. |
+| [VS Code](plugins/vscode/README.md) (`kht6163.vscode`) | 세션의 작업 폴더를 VS Code 웹 버전으로 엽니다. 다른 PC나 휴대폰에서도 됩니다. |
 
 ## 설치
 
@@ -28,7 +29,7 @@ pi-roam plugin install git:github.com/kht6163/pi-roam-plugins
 특정 버전에 고정하려면 주소 뒤에 태그를 붙입니다.
 
 ```text
-git:github.com/kht6163/pi-roam-plugins@v0.3.0
+git:github.com/kht6163/pi-roam-plugins@v0.4.0
 ```
 
 > [!NOTE]
