@@ -40,6 +40,8 @@ export default defineFacet((host) => {
 	contribute(host, computerPlugin.id("computer"), (self) => {
 		const harness = self.registry(SessionHarness);
 		const connections = new Map<ConversationKey, Connected>();
+		/** Each conversation's last call: the driver refuses one that comes while another runs. */
+		const calls = new Map<ConversationKey, Promise<unknown>>();
 
 		const close = async ({ client }: Connected) => (await client.catch(() => undefined))?.close();
 		self.onLive(async (ctx) => {
@@ -98,12 +100,18 @@ export default defineFacet((host) => {
 								return failed(
 									"Only a session that works on this Pi's own machine can use its apps and browsers.",
 								);
-							const client = await connected(key, driver);
 							const signal = context.abortSignal;
-							const result = await client.callTool(name, args as Record<string, unknown>, {
-								timeoutMs: CALL_MS,
-								...(signal === undefined ? {} : { signal }),
-							});
+							const call = async () => {
+								signal?.throwIfAborted();
+								const client = await connected(key, driver);
+								return client.callTool(name, args as Record<string, unknown>, {
+									timeoutMs: CALL_MS,
+									...(signal === undefined ? {} : { signal }),
+								});
+							};
+							const running = (calls.get(key) ?? Promise.resolve()).then(call, call);
+							calls.set(key, running);
+							const result = await running;
 							return { output: await toMcpModelContent("Cua Driver", result), isError: result.isError === true };
 						},
 					}),

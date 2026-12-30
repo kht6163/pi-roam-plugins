@@ -25,7 +25,7 @@ export const messages = computerPlugin.messages({
 		install: "Install",
 		update: "Update",
 		allowNote:
-			"Agents can then see your screen and act in every app. macOS asks on this computer's screen for Accessibility and Screen Recording.",
+			"Agents can then see your screen and act in the apps you allow. On this computer, turn Cua Driver on in System Settings → Privacy & Security, under System & App Protection Override (before macOS 27.3: Accessibility) and Screen & System Audio Recording.",
 		allow: "Allow…",
 		failed: (why: string) => `That didn't work: ${why}`,
 	},
@@ -53,7 +53,7 @@ export const messages = computerPlugin.messages({
 		install: "설치",
 		update: "업데이트",
 		allowNote:
-			"허용하면 에이전트가 내 화면을 보고 모든 앱을 조작할 수 있습니다. 이 컴퓨터의 화면에서 macOS가 손쉬운 사용과 화면 기록 권한을 묻습니다.",
+			"허용하면 에이전트가 내 화면을 보고 허용한 앱을 조작할 수 있습니다. 이 컴퓨터의 시스템 설정 → 개인정보 보호 및 보안에서 ‘시스템 및 앱 보호 기능 오버라이드’(macOS 27.3 이전은 ‘손쉬운 사용’)와 ‘화면 및 시스템 오디오 녹음’의 Cua Driver를 켜세요.",
 		allow: "권한 허용…",
 		failed: (why: string) => `실패했습니다: ${why}`,
 	},

@@ -96,6 +96,20 @@ it("gives the agent the driver's tools, keeps what it selected, and starts the d
 	assert.equal(heard("end")[0], heard("start")[1]);
 });
 
+it("runs calls made at once one after the other, also after one that failed", async () => {
+	const own = await open("0.89.0");
+	const both = (first: string) =>
+		fauxAssistantMessage([fauxToolCall("apps", { select: first }), fauxToolCall("computer", {})], {
+			stopReason: "toolUse",
+		});
+	own.respond([both("Notes"), both("crash"), fauxAssistantMessage("Done.")]);
+	assert.equal((await own.ask("look", context)).status, "done");
+	const said = await results(own);
+	assert.doesNotMatch(said, /turn is in progress/);
+	assert.match(said, /computer: Notes/);
+	assert.match(said, /computer: nothing/);
+});
+
 it("offers nothing with a driver that is too old", async () => {
 	const own = await open("0.22.1");
 	own.respond([fauxAssistantMessage("Hello.")]);

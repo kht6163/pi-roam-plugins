@@ -23,6 +23,7 @@ if (what === "mcp") {
 		process.exit();
 	});
 	let selected = "nothing";
+	let isBusy = false;
 	const answers = {
 		initialize: ({ protocolVersion }) => ({
 			protocolVersion,
@@ -51,6 +52,13 @@ if (what === "mcp") {
 	lines.on("line", (line) => {
 		const { id, method, params } = JSON.parse(line);
 		if (id === undefined) return;
-		console.log(JSON.stringify({ jsonrpc: "2.0", id, result: answers[method]?.(params) ?? {} }));
+		const answer = (result) => console.log(JSON.stringify({ jsonrpc: "2.0", id, result }));
+		if (method !== "tools/call") return answer(answers[method]?.(params) ?? {});
+		if (isBusy) return answer({ content: [{ type: "text", text: "A turn is in progress." }], isError: true });
+		isBusy = true;
+		setTimeout(() => {
+			isBusy = false;
+			answer(answers[method](params));
+		}, 50);
 	});
 }
