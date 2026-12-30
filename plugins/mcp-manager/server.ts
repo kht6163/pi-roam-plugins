@@ -29,7 +29,10 @@ import { mcpManager } from "./plugin.ts";
 
 const Kept = mcpManager.document("servers", {
 	schema: obj({ servers: arr(Entry) }),
-	version: 1,
+	// Any change of `Entry` is a new version, or a Pi with servers refuses to load the plugin.
+	version: 2,
+	// 2: an address's `clientName` and a `signIn`, which none had.
+	migrate: (old) => old as { servers: Entry[] },
 	initial: () => ({ servers: [] }),
 	persist: true,
 	checkpointWhen: () => true,
