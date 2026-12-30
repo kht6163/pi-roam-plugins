@@ -1,0 +1,9 @@
+{
+	"$schema": "https://pi.dev/schemas/pi-roam-plugin.schema.json",
+	"name": "kht6163.messages",
+	"version": "0.1.0",
+	"title": "Session messages",
+	"description": "Tools for the agents: find another session by its name or project, message it and get its answer back.",
+	"icon": "forum",
+	"requires": ["pi.agent-to-agent", "pi.harness", "pi.sessions"]
+}

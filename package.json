@@ -1,6 +1,6 @@
 {
 	"name": "kht6163-pi-roam-plugins",
-	"version": "0.14.1",
+	"version": "0.15.0",
 	"private": true,
 	"description": "Plugins for Pi Roam.",
 	"keywords": [
@@ -17,6 +17,7 @@
 		"./compaction/contract": "./plugins/compaction/contract.ts",
 		"./hindsight/contract": "./plugins/hindsight/contract.ts",
 		"./mcp-manager/contract": "./plugins/mcp-manager/contract.ts",
+		"./messages/contract": "./plugins/messages/contract.ts",
 		"./skills/contract": "./plugins/skills/contract.ts",
 		"./vscode/contract": "./plugins/vscode/contract.ts",
 		"./worktrees/contract": "./plugins/worktrees/contract.ts"
