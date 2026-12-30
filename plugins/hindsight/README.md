@@ -8,7 +8,7 @@ Pi Roam 세션에서 [Hindsight](https://hindsight.ai) 프로젝트 메모리를
 - **저장:** 에이전트의 작업이 끝날 때마다 대화를 메모리에 저장합니다. 주 대화만 저장하고 서브에이전트의 대화는 저장하지 않습니다.
 - **도구:** 에이전트가 `hindsight_search_pages`, `hindsight_reflect` 같은 Hindsight 도구를 씁니다.
 
-메모리는 프로젝트마다 따로입니다. 저장소 이름으로 정해지며 worktree는 같은 메모리를 씁니다.
+메모리(bank)는 프로젝트마다 따로입니다. 이름은 `coding-agent::<저장소 폴더 이름>`이며 worktree는 원래 저장소의 메모리를 씁니다. `~/.hindsight/coding-agent.json`의 `mapPathToBank`, `bankId`, `bankIdTemplate` 순으로 바꿀 수 있습니다.
 
 ## 준비
 
@@ -40,7 +40,7 @@ npx @vectorize-io/hindsight-coding-agents install pi
 ## 알아둘 점
 
 - 프로젝트 폴더가 없는 세션(전역에서 시작한 세션)과 다른 머신에서 작업하는 세션에는 적용되지 않습니다.
-- 처음 여는 프로젝트에서는 Hindsight가 커밋 기록을 읽고 `pi`로 코드베이스를 조사합니다. 이때 모델 사용량이 듭니다. `codebaseSurvey: false`로 끌 수 있습니다.
+- 세션을 열면 Hindsight가 새 커밋 기록을 메모리에 넣고 서버가 페이지를 정리합니다. 그동안 `hindsight_sync_status`는 `synced: false`이며, 기억을 찾고 저장하는 데는 지장이 없습니다. 이 정리에는 서버에 설정한 모델이 쓰입니다.
 - 기록은 `~/.hindsight/coding-agents-logs/`에 남습니다. 에이전트에게 `hindsight_diagnose`를 실행해 달라고 하면 어떤 메모리를 쓰는지 볼 수 있습니다.
 
 ## 동작 방식
