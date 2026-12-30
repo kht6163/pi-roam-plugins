@@ -1,7 +1,7 @@
 {
 	"$schema": "https://pi.dev/schemas/pi-roam-plugin.schema.json",
 	"name": "kht6163.gridpane",
-	"version": "0.2.0",
+	"version": "0.2.1",
 	"title": "Grid tabs",
 	"description": "Gives a Kurowire grid the tabs a session has: conversations, files, terminals and more beside it, dragged and split alike. Needs the Kurowire plugin.",
 	"icon": "view_column_2"

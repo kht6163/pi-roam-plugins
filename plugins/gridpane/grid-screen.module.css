@@ -22,6 +22,19 @@
 	block-size: 100%;
 }
 
+/* Space held over the grid (space.ts): it moves whatever is under the pointer, and the hand stays until Space is let go. */
+.fill[data-grid-space] [data-kurowire-stage] {
+	cursor: grab;
+}
+
+.fill[data-grid-space] [data-kurowire-stage]:active {
+	cursor: grabbing;
+}
+
+.fill[data-grid-space] [data-kurowire-stage] > * {
+	pointer-events: none;
+}
+
 /* Any other view, which its pane scrolls. */
 .tab {
 	display: flex;

@@ -29,6 +29,7 @@ import styles from "./grid-screen.module.css";
 import { sectorOf, useAgents, workingIn } from "./kurowire.ts";
 import { messages } from "./messages.ts";
 import { gridPanePlugin } from "./plugin.ts";
+import { useSpaceHold } from "./space.ts";
 import { type SidePart, Tab } from "./tab.tsx";
 
 const Areas = plugin(gridPanePlugin.name).pageSlot<Area>("area", {
@@ -107,7 +108,11 @@ export function GridScreen({
 			icon: LanIcon,
 			closable: false,
 			keepMounted: true,
-			content: <div className={styles.fill}>{children}</div>,
+			content: (
+				<div className={styles.fill} ref={useSpaceHold()}>
+					{children}
+				</div>
+			),
 		},
 		...Object.entries(area.views).map(([key, view]): Pane => {
 			const pane = key as PaneId;
