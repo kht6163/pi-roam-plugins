@@ -19,11 +19,11 @@ import {
 	withTicks,
 } from "@earendil-works/pi-roam/v1";
 import { MachineId } from "@earendil-works/pi-roam/v1/environments";
-import { admitOwner, makeWorkspace, ServerRuntime, Things } from "@earendil-works/pi-roam/v1/server";
+import { admitOwner, makeWorkspace, ServerRuntime, Things, workspaceServer } from "@earendil-works/pi-roam/v1/server";
 import { MachineConnections, type MachineKeep, reachMachine } from "@earendil-works/pi-roam/v1/server/environments";
 import { nearestDefaults } from "@earendil-works/pi-roam/v1/server/sessions";
 import { SessionWorkspace } from "@earendil-works/pi-roam/v1/sessions";
-import { Worktrees } from "./contract.ts";
+import { StartKind, Worktrees } from "./contract.ts";
 import {
 	addWorktree,
 	hasCommit,
@@ -64,7 +64,7 @@ const GIT_MS = 10 * 60_000;
 /** Nothing waits on a person. */
 const ENV = { GIT_TERMINAL_PROMPT: "0", GIT_PAGER: "cat", GIT_EDITOR: "true", LC_ALL: "C" };
 
-const refused = (key: "noFolder" | "notHere" | "notGit" | "noCommit") =>
+const refused = (key: "button" | "noFolder" | "notHere" | "notGit" | "noCommit") =>
 	invalid("args", `kht6163.worktrees: ${key}`, { message: messages.message(key) });
 
 /** Commands on `machine`, as the server reaches it at `place`. */
@@ -101,6 +101,12 @@ export default defineFacet((host) => {
 		last = next.catch(() => undefined);
 		return next;
 	};
+
+	workspaceServer(host, StartKind, {
+		making: () => {
+			throw refused("button");
+		},
+	});
 
 	host.serve(Store, (_params, self) => {
 		const kept = self.document(Kept);

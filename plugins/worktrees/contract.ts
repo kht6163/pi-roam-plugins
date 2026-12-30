@@ -1,6 +1,7 @@
 // Sessions started in a git worktree of their own. Only the button here starts one; every other session stays as Pi Roam
 // makes it. Data only: every facet imports it.
 import {
+	admin,
 	arr,
 	bool,
 	int,
@@ -49,6 +50,16 @@ export const Closed = union([
 	obj({ kind: lit("unmerged") }),
 ]);
 export type Closed = Static<typeof Closed>;
+
+/**
+ * What "+ New" lists beside a session. None is ever made: its row starts a session in a worktree (`MakeElsewhere`), which
+ * is a session like any other.
+ */
+export const StartKind = worktrees.workspace("start", {
+	leaf: true,
+	make: { atLeast: admin, for: "people" },
+	input: obj({}),
+});
 
 /** For the page, owners only: it runs git, and a repository's hooks, on the project's machine. */
 export const Worktrees = worktrees.remote("sessions", {

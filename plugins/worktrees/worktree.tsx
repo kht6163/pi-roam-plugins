@@ -26,7 +26,7 @@ import styles from "./worktree.module.css";
 const READ = ["sessions"] as const;
 
 export function WorktreeButton({ where: { session } }: Pick<ComposerButtonProps, "where">) {
-	const hold = useHeld(Worktrees, {}, READ);
+	const hold = useHeld(Worktrees, session === undefined ? undefined : {}, READ);
 	if (session === undefined || hold.kind !== "ready" || !hold.held.data.sessions.includes(session)) return null;
 	return <Worktree plain={hold.held.plain} session={session} />;
 }

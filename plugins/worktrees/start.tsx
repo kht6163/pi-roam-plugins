@@ -1,4 +1,5 @@
-// "New worktree session" below the rail's New: the projects, and a press on one starts a session there.
+// Starting a session in a worktree: from "New worktree session" below the rail's New, which asks for the project, and from
+// "+ New" in a project, which starts it there at once.
 import { Button } from "@earendil-works/elanor-react";
 import type { WorkspaceId } from "@earendil-works/pi-roam/v1";
 import { Project } from "@earendil-works/pi-roam/v1/coding";
@@ -18,7 +19,7 @@ import {
 	useMessages,
 	useRolePlaces,
 } from "@earendil-works/pi-roam/v1/web";
-import { useState } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { Worktrees } from "./contract.ts";
 import { messages } from "./messages.ts";
 
@@ -40,62 +41,105 @@ export function StartSection({ root }: { readonly root: WorkspaceId }) {
 			>
 				{t("start")}
 			</Button>
-			{open ? (
-				<RowSheet
-					data={{ "data-worktrees-sheet": "" }}
-					Icon={CallSplitIcon}
-					line={t("choose")}
-					onClose={() => setOpen(false)}
-					title={t("start")}
-				>
-					{() => <Projects onStarted={() => setOpen(false)} plain={hold.held.plain} root={root} />}
-				</RowSheet>
-			) : null}
+			{open ? <StartSheet onClose={() => setOpen(false)} place={root} /> : null}
 		</>
 	);
 }
 
+/** Where "+ New" asked for one: its row is picked outside of what draws the sheet. */
+let asked: WorkspaceId | undefined;
+const heard = new Set<() => void>();
+export function ask(place: WorkspaceId | undefined): void {
+	asked = place;
+	for (const hear of heard) hear();
+}
+const hearing = (hear: () => void) => {
+	heard.add(hear);
+	return () => void heard.delete(hear);
+};
+
+/** The sheet "+ New" asks for, on every page. */
+export function AskedStart() {
+	const place = useSyncExternalStore(hearing, () => asked);
+	return place === undefined ? null : <StartSheet key={place} onClose={() => ask(undefined)} place={place} />;
+}
+
+/** Starts one in `place` where that is a project, else asks for one of those below it. */
+function StartSheet({ place, onClose }: { readonly place: WorkspaceId; readonly onClose: () => void }) {
+	const { t } = useMessages(messages);
+	const hold = useHeld(Worktrees, {}, []);
+	return (
+		<RowSheet
+			data={{ "data-worktrees-sheet": "" }}
+			Icon={CallSplitIcon}
+			line={t("branch")}
+			onClose={onClose}
+			title={t("start")}
+		>
+			{() => (
+				<>
+					<RowNote>{t("startLine")}</RowNote>
+					{hold.kind === "ready" ? (
+						<Projects onStarted={onClose} place={place} plain={hold.held.plain} />
+					) : hold.kind === "loading" ? null : (
+						<ErrorLine text={hold.kind === "failed" ? hold.error : t("ownersOnly")} />
+					)}
+				</>
+			)}
+		</RowSheet>
+	);
+}
+
 function Projects({
-	root,
+	place,
 	plain,
 	onStarted,
 }: {
-	readonly root: WorkspaceId;
+	readonly place: WorkspaceId;
 	readonly plain: PlainAccess<typeof Worktrees>;
 	readonly onStarted: () => void;
 }) {
 	const { t } = useMessages(messages);
-	const places = useRolePlaces(root, MAKES_SESSION);
+	const places = useRolePlaces(place, MAKES_SESSION);
 	const links = useLinks();
 	const action = useAction(plain);
+	const rows = places.kind === "ready" ? places.rows.filter(({ kind }) => kind === Project.name) : [];
+	const start = async (project: WorkspaceId) => {
+		const went = await action.run((ctx) => plain.start({ place: project, name: t("sessionName") }, ctx));
+		if (went.kind !== "done") return;
+		links.open({ kind: "workspace", workspace: went.value.session });
+		onStarted();
+	};
+	const isProject = rows.some(({ workspace }) => workspace === place);
+	const started = useRef(false);
+	useEffect(() => {
+		if (!isProject || started.current) return;
+		started.current = true;
+		void start(place);
+	});
 	if (places.kind === "loading") return null;
 	if (places.kind !== "ready") return <ErrorLine text={places.kind === "failed" ? places.error : t("notHere")} />;
-	const projects = places.rows
-		.filter(({ kind }) => kind === Project.name)
-		.toSorted((a, b) => a.name.localeCompare(b.name));
-	const start = async (place: WorkspaceId) => {
-		const went = await action.run((ctx) => plain.start({ place, name: t("sessionName") }, ctx));
-		if (went.kind !== "done") return;
-		onStarted();
-		links.open({ kind: "workspace", workspace: went.value.session });
-	};
 	return (
 		<>
-			<RowNote>{t("startLine")}</RowNote>
-			{projects.length === 0 ? <RowNote>{t("noProjects")}</RowNote> : null}
-			<RowList>
-				{projects.map(({ workspace, name }) => (
-					<ActionRow
-						data={{ "data-worktrees-project": workspace }}
-						disabled={action.pending}
-						Icon={FolderIcon}
-						key={workspace}
-						label={name}
-						onChoose={() => void start(workspace)}
-						plain
-					/>
-				))}
-			</RowList>
+			{rows.length === 0 ? <RowNote>{t("noProjects")}</RowNote> : null}
+			{/* The one it starts in stays, to try again. */}
+			{isProject && action.error === undefined ? null : (
+				<RowList>
+					{(isProject ? rows.filter(({ workspace }) => workspace === place) : rows)
+						.toSorted((a, b) => a.name.localeCompare(b.name))
+						.map(({ workspace, name }) => (
+							<ActionRow
+								data={{ "data-worktrees-project": workspace }}
+								disabled={action.pending}
+								Icon={FolderIcon}
+								key={workspace}
+								label={name}
+								onChoose={() => void start(workspace)}
+								plain
+							/>
+						))}
+				</RowList>
+			)}
 			{action.pending ? <RowNote>{t("starting")}</RowNote> : null}
 			<ErrorLine text={action.error} />
 		</>

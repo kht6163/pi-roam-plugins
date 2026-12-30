@@ -3,7 +3,10 @@ import { worktrees } from "./plugin.ts";
 export const messages = worktrees.messages({
 	en: {
 		start: "New worktree session",
-		choose: "Choose a project",
+		kind: "Worktree session",
+		button: "A worktree session starts from its button on the page.",
+		ownersOnly: "Only the owner of this Pi can start one.",
+		branch: "On a branch of its own",
 		startLine:
 			"Works in a copy of the project on a branch of its own, so other sessions' changes don't mix with it. It starts from the last commit; uncommitted changes don't come along.",
 		sessionName: "New session",
@@ -35,7 +38,10 @@ export const messages = worktrees.messages({
 	},
 	ko: {
 		start: "새 워크트리 세션",
-		choose: "프로젝트를 고르세요",
+		kind: "워크트리 세션",
+		button: "워크트리 세션은 화면의 버튼으로 시작합니다.",
+		ownersOnly: "이 Pi의 소유자만 시작할 수 있습니다.",
+		branch: "자기만의 브랜치에서 작업",
 		startLine:
 			"프로젝트를 복사한 폴더와 새 브랜치에서 작업하므로 다른 세션의 변경과 섞이지 않습니다. 마지막 커밋에서 시작하며, 커밋하지 않은 변경은 가져오지 않습니다.",
 		sessionName: "새 세션",
