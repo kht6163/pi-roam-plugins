@@ -1,0 +1,9 @@
+{
+	"$schema": "https://pi.dev/schemas/pi-roam-plugin.schema.json",
+	"name": "kht6163.agentsmd",
+	"version": "0.1.0",
+	"title": "Global AGENTS.md",
+	"description": "Shows and edits the AGENTS.md that every session on this Pi gets, in the Global settings.",
+	"icon": "description",
+	"requires": ["pi.prompt"]
+}
