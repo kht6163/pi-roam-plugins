@@ -22,7 +22,7 @@ import { type McpServerId, McpServerKind } from "@earendil-works/pi-roam/v1/mcp"
 import { admitOwner, makeThing, ServerRuntime, Things } from "@earendil-works/pi-roam/v1/server";
 import { CredentialFlows, CredentialSignIns } from "@earendil-works/pi-roam/v1/server/auth";
 import { type McpSignInSource, McpSignInSources } from "@earendil-works/pi-roam/v1/server/mcp";
-import { type Draft, Entry, FLOW, McpManager, namedOf, type Saved } from "./contract.ts";
+import { type Draft, Entry, FLOW, isAuthorization, McpManager, namedOf, type Saved } from "./contract.ts";
 import { type Files, filesIn, type Secrets } from "./files.ts";
 import { type Credential, signInFlow, source, sourceOf } from "./oauth.ts";
 import { mcpManager } from "./plugin.ts";
@@ -30,8 +30,8 @@ import { mcpManager } from "./plugin.ts";
 const Kept = mcpManager.document("servers", {
 	schema: obj({ servers: arr(Entry) }),
 	// Any change of `Entry` is a new version, or a Pi with servers refuses to load the plugin.
-	version: 2,
-	// 2: an address's `clientName` and a `signIn`, which none had.
+	version: 3,
+	// 2: an address's `clientName` and a `signIn`; 3: `bearer`. All optional, and none had them.
 	migrate: (old) => old as { servers: Entry[] },
 	initial: () => ({ servers: [] }),
 	persist: true,
@@ -55,14 +55,21 @@ const NAMES = { program: /^[A-Za-z_][A-Za-z0-9_]*$/, address: /^[A-Za-z0-9!#$%&'
 /** The secrets `draft` asks for; `undefined`: a name twice, or one that can't be, a value that can't be sent or is missing. */
 function secretsIn({ secrets, transport }: Draft, before: Secrets): Secrets | undefined {
 	const all = new Map<string, string>();
+	const names = new Set<string>();
 	for (const { name, value = before[name] } of secrets) {
 		const isBad = transport.kind === "address" ? /[^\t\x20-\x7e]/ : /\0/;
-		if (value === undefined || all.has(name) || !NAMES[transport.kind].test(name) || isBad.test(value))
+		// A header is the same one in any case.
+		const own = transport.kind === "address" ? name.toLowerCase() : name;
+		if (value === undefined || names.has(own) || !NAMES[transport.kind].test(name) || isBad.test(value))
 			return undefined;
+		names.add(own);
 		all.set(name, value);
 	}
 	return Object.fromEntries(all);
 }
+
+const hasBearer = (secrets: Secrets) =>
+	Object.entries(secrets).some(([name, value]) => isAuthorization(name) && /^bearer +\S/i.test(value));
 
 /** Pi Roam's server of an entry, with the rights of the person who asks. */
 type AsPerson = <T>(work: (ctx: Ctx<PiRoamPrincipal>) => Promise<T>) => Promise<T>;
@@ -174,6 +181,7 @@ export default defineFacet((host) => {
 				const { name, transport, place } = draft;
 				const thing = before?.thing ?? null;
 				const next: Entry = { id, name, transport, place, perSession, secrets: Object.keys(secrets), thing };
+				if (transport.kind === "address" && hasBearer(secrets)) next.bearer = true;
 				if (isSameSignIn && before?.signIn !== undefined) next.signIn = before.signIn;
 				const as = asPerson(context);
 				await files.keep(next, secrets);

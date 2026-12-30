@@ -1,9 +1,9 @@
 {
 	"$schema": "https://pi.dev/schemas/pi-roam-plugin.schema.json",
 	"name": "kht6163.mcp",
-	"version": "0.2.1",
+	"version": "0.3.0",
 	"title": "MCP manager",
-	"description": "Add and manage MCP servers by typing them in: programs with their environment variables, addresses with API keys or a sign-in (OAuth), and Figma.",
+	"description": "Add and manage MCP servers by typing them in: programs with their environment variables, addresses with a bearer token, headers or a sign-in (OAuth), and Figma.",
 	"icon": "lan",
 	"requires": ["pi.mcp"]
 }

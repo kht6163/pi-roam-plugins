@@ -42,6 +42,9 @@ export const namedOf = (transport: Transport): Named | undefined =>
 		? { url: transport.url, clientName: transport.clientName }
 		: undefined;
 
+/** Whether header `name` is the one a bearer token goes in. */
+export const isAuthorization = (name: string): boolean => name.toLowerCase() === "authorization";
+
 /** The name of that sign-in's flow. */
 export const FLOW = mcpManager.id("oauth");
 
@@ -60,6 +63,8 @@ export const Entry = obj({
 	id: str(),
 	/** The names of its environment variables, or of an address's headers. Their values never come out. */
 	secrets: arr(str()),
+	/** Its `Authorization` header is `Bearer` and a token, which the form has a field for; absent: it isn't, or none. */
+	bearer: opt(bool()),
 	/** Pi Roam's server; `null`: each session has its own. */
 	thing: union([ThingId, nul()]),
 	/** The sign-in kept for an address with a `clientName`, by its attempt; absent: none. */

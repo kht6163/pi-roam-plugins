@@ -95,6 +95,27 @@ it("adds a program with a secret, shows its tools, keeps the secret and deletes 
 	await fill("data-mcp-secret=X-Key", "x");
 	await user.click(button("data-mcp-form-save"));
 	await screen.findByText(/not both/);
+
+	// A token and headers instead, the last of them not even added.
+	await fill("data-mcp-client-name", "");
+	await fill("data-mcp-token", "Bearer t0ken-value");
+	await fill("data-mcp-secret-value", "y");
+	await user.click(button("data-mcp-form-save"));
+	await screen.findByText(/A name is used twice/);
+	await fill("data-mcp-secret-name", "X-Team");
+	await user.click(button("data-mcp-form-save"));
+	await press("Edit");
+	await waitFor(() => assert.equal(input("data-mcp-token").placeholder, "Kept"));
+	assert.equal(input("data-mcp-token").value, "");
+	assert.equal(input("data-mcp-secret=X-Key").placeholder, "Kept");
+	assert.equal(input("data-mcp-secret=X-Team").placeholder, "Kept");
+	assert.equal(input("data-mcp-secret=Authorization"), null);
+	assert.ok(!document.documentElement.outerHTML.includes("t0ken-value"));
+	await user.click(button("data-mcp-token-remove"));
+	await user.click(button("data-mcp-form-save"));
+	await press("Edit");
+	await waitFor(() => assert.equal(input("data-mcp-secret=X-Key").placeholder, "Kept"));
+	assert.equal(input("data-mcp-token").placeholder, "");
 });
 
 it("shows nothing to who is no owner", async () => {

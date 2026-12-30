@@ -13,7 +13,7 @@ import {
 	useMessages,
 } from "@earendil-works/pi-roam/v1/web";
 import { useState } from "react";
-import { type Entry, Name, type Transport } from "./contract.ts";
+import { type Entry, isAuthorization, Name, type Transport } from "./contract.ts";
 import { messages } from "./messages.ts";
 import type { HeldManager } from "./settings.tsx";
 import { lineOf, wordsOf } from "./typed.ts";
@@ -21,7 +21,7 @@ import { lineOf, wordsOf } from "./typed.ts";
 export type Place = { readonly value: WorkspaceId; readonly label: string };
 
 /** What a form begins with. */
-type From = Pick<Entry, "name" | "transport" | "secrets" | "perSession"> & { readonly place?: WorkspaceId };
+type From = Pick<Entry, "name" | "transport" | "secrets" | "bearer" | "perSession"> & { readonly place?: WorkspaceId };
 
 export const FRESH: From = { name: "", transport: { kind: "address", url: "" }, secrets: [], perSession: false };
 /** Figma's own server for any app, which its desktop app runs. */
@@ -59,10 +59,13 @@ export function ServerForm({
 	const [clientName, setClientName] = useState((transport.kind === "address" && transport.clientName) || "");
 	const [line, setLine] = useState(transport.kind === "program" ? lineOf(transport.words) : "");
 	const [folder, setFolder] = useState(transport.kind === "program" ? transport.folder : "");
+	/** The header of the token kept, which has a field of its own. */
+	const [keptToken, setKeptToken] = useState(from.bearer ? from.secrets.find(isAuthorization) : undefined);
+	const [token, setToken] = useState("");
 	const [secrets, setSecrets] = useState<readonly Secret[]>(
-		from.secrets.map((each) => ({ name: each, value: undefined })),
+		from.secrets.filter((each) => each !== keptToken).map((each) => ({ name: each, value: undefined })),
 	);
-	const [adding, setAdding] = useState("");
+	const [adding, setAdding] = useState({ name: "", value: "" });
 	const [place, setPlace] = useState(from.place ?? everywhere);
 	const [perSession, setPerSession] = useState(from.perSession);
 	const [wrong, setWrong] = useState<
@@ -79,17 +82,28 @@ export function ServerForm({
 		const words = wordsOf(line);
 		return words === undefined ? undefined : { kind, words, folder: folder.trim() };
 	};
+	/** The token's header: as typed, with or without its `Bearer`, or the one kept. */
+	const bearer = (): readonly Secret[] => {
+		if (kind !== "address") return [];
+		const own = token.trim().replace(/^bearer\s+/i, "");
+		if (own !== "") return [{ name: "Authorization", value: `Bearer ${own}` }];
+		return keptToken === undefined ? [] : [{ name: keptToken, value: undefined }];
+	};
+	/** The one in the empty fields, if it was typed but not added. */
+	const added = (): readonly Secret[] =>
+		adding.name.trim() === "" ? [] : [{ name: adding.name.trim(), value: adding.value }];
 	const save = async () => {
 		if (action.pending) return;
 		setWrong(undefined);
 		const next = typed();
 		if (checkValue(Name, name.trim()) !== undefined) return setWrong("missingName");
 		if (next === undefined) return setWrong(kind === "address" ? "missingUrl" : "missingCommand");
+		if (adding.value !== "" && added().length === 0) return setWrong("badSecret");
 		const draft = {
 			id,
 			name: name.trim(),
 			transport: next,
-			secrets: secrets.map(({ name: each, value }) => ({ name: each, value })),
+			secrets: [...bearer(), ...secrets, ...added()],
 			perSession: perSession && kind === "program" && place === everywhere,
 			place,
 		};
@@ -99,10 +113,11 @@ export function ServerForm({
 		else setWrong(done.value);
 	};
 	const add = () => {
-		const own = adding.trim();
-		if (own === "" || secrets.some((each) => each.name === own)) return;
-		setSecrets([...secrets, { name: own, value: "" }]);
-		setAdding("");
+		const [own] = added();
+		setWrong(undefined);
+		if (own === undefined || secrets.some((each) => each.name === own.name)) return setWrong("badSecret");
+		setSecrets([...secrets, own]);
+		setAdding({ name: "", value: "" });
 	};
 	return (
 		<Stack align="stretch" gap="small">
@@ -160,6 +175,31 @@ export function ServerForm({
 				<>
 					<RowList>
 						<InputRow
+							data={{ "data-mcp-token": "" }}
+							end={
+								keptToken === undefined ? undefined : (
+									<Button
+										data-mcp-token-remove=""
+										hierarchy="tertiary"
+										onClick={() => {
+											setKeptToken(undefined);
+											setToken("");
+										}}
+									>
+										{t("remove")}
+									</Button>
+								)
+							}
+							label={t("token")}
+							onChange={setToken}
+							placeholder={keptToken === undefined ? "" : t("kept")}
+							secret
+							value={token}
+						/>
+					</RowList>
+					<RowNote>{t("tokenLine")}</RowNote>
+					<RowList>
+						<InputRow
 							data={{ "data-mcp-client-name": "" }}
 							label={t("clientName")}
 							onChange={setClientName}
@@ -195,16 +235,23 @@ export function ServerForm({
 				))}
 				<InputRow
 					data={{ "data-mcp-secret-name": "" }}
+					label={t("secretName")}
+					onChange={(next) => setAdding({ ...adding, name: next })}
+					placeholder={kind === "address" ? "X-API-Key" : "API_KEY"}
+					value={adding.name}
+				/>
+				<InputRow
+					data={{ "data-mcp-secret-value": "" }}
 					end={
 						<Button data-mcp-secret-add="" hierarchy="tertiary" onClick={add}>
 							{t("addSecret")}
 						</Button>
 					}
-					label={t("secretName")}
-					onChange={setAdding}
+					label={t("secretValue")}
+					onChange={(next) => setAdding({ ...adding, value: next })}
 					onSubmit={add}
-					placeholder={kind === "address" ? "Authorization" : "API_KEY"}
-					value={adding}
+					secret
+					value={adding.value}
 				/>
 			</RowList>
 			<RowNote>{t(kind === "address" ? "headersLine" : "environmentLine")}</RowNote>

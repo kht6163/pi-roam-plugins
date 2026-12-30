@@ -214,6 +214,21 @@ it("reaches an address with a key through the bridge, and one without as Pi Roam
 		const transport = { kind: "address", url: `${http.origin}/mcp` } as const;
 		assert.equal(await save({ name: "web", transport, secrets: [{ name: "X-Key", value: "right" }] }), "saved");
 		assert.deepEqual(await toolsOf((await servers())[0]!), ["ask"]);
+		// A token and as many headers as there are, each kept unless typed anew.
+		const [{ id, bearer }] = (await servers()) as [Entry];
+		assert.equal(bearer, undefined);
+		const token = { name: "Authorization", value: "Bearer t0ken" };
+		const more = [{ name: "X-Key" }, { name: "X-Team", value: "one" }];
+		assert.equal(await save({ id, name: "web", transport, secrets: [token, ...more] }), "saved");
+		assert.equal((await servers())[0]!.bearer, true);
+		const names = [{ name: "Authorization" }, { name: "X-Key" }, { name: "X-Team", value: "two" }];
+		assert.equal(await save({ id, name: "web", transport, secrets: names }), "saved");
+		assert.equal((await servers())[0]!.bearer, true);
+		assert.deepEqual(await toolsOf((await servers())[0]!), ["ask"]);
+		const { headers } = http.asked.find((each) => each.headers["x-team"] === "two")!;
+		assert.deepEqual([headers.authorization, headers["x-key"]], ["Bearer t0ken", "right"]);
+		const twice = [...names, { name: "authorization", value: "x" }];
+		assert.equal(await save({ id, name: "web", transport, secrets: twice }), "badSecret");
 		assert.equal(await save({ name: "plain", transport, secrets: [] }), "saved");
 		const plain = (await servers()).find(({ name }) => name === "plain")!;
 		const kept = await asOwner(async (ctx) => {

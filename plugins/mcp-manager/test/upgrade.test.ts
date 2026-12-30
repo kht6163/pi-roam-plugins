@@ -28,14 +28,14 @@ it("keeps the servers of version 0.1.0", async (test) => {
 			return (await until(servers, () => true, within("the servers", ctx))).map(({ name }) => name);
 		});
 	const folder = join(t.userRoot, "mcp-manager");
-	// What it stored then: no `clientName`, no `signIn`.
+	// What it stored then: no `clientName`, no `signIn`, no `bearer`.
 	await cp(ROOT, folder, { recursive: true, filter: (path) => !path.startsWith(join(ROOT, "test")) });
 	const now = await readFile(join(ROOT, "server.ts"), "utf8");
 	const was = now
 		.replace("servers: arr(Entry) }),\n\t// Any", "servers: arr(Before) }),\n\t// Any")
-		.replace("version: 2,", "version: 1,")
+		.replace("version: 3,", "version: 1,")
 		.replace(/\tmigrate: .*\n/, "");
-	assert.ok(was.includes("arr(Before)") && !/version: 2,|migrate/.test(was));
+	assert.ok(was.includes("arr(Before)") && !/version: 3,|migrate/.test(was));
 	const before = `import { bool, lit, nul, ThingId, union, WorkspaceId } from "@earendil-works/pi-roam/v1";
 import { Name } from "./contract.ts";
 const Address = obj({ kind: lit("address"), url: str() });
