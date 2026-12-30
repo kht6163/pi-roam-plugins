@@ -3,7 +3,7 @@ import { vscodePlugin } from "./plugin.ts";
 export const messages = vscodePlugin.messages({
 	en: {
 		title: "VS Code",
-		sheetLine: "The full editor, in a browser tab",
+		sheetLine: "The full editor, beside your sessions",
 		switchOn: "Run VS Code on this device",
 		switchLine: "Starts with the Pi. Whoever opens it can edit files and use a terminal as you.",
 		license: "By turning it on you accept Microsoft's VS Code Server license.",
@@ -16,6 +16,9 @@ export const messages = vscodePlugin.messages({
 		failed: "Not running",
 		open: "Open VS Code",
 		openFolder: "Open this folder",
+		newTab: "Open in a new tab",
+		reload: "Reload this page to show VS Code here.",
+		tabOnly: "Over Radius VS Code opens in a tab of its own: Radius doesn't let another page show it.",
 		firstTime: "The first opening downloads VS Code Server and takes a minute or so.",
 		notInstalled: "VS Code isn't installed on this device. Install it, and it starts by itself.",
 		stopped: "VS Code stopped. It is started again shortly.",
@@ -32,7 +35,7 @@ export const messages = vscodePlugin.messages({
 	},
 	ko: {
 		title: "VS Code",
-		sheetLine: "브라우저 탭에서 쓰는 전체 편집기",
+		sheetLine: "세션 옆에서 쓰는 전체 편집기",
 		switchOn: "이 기기에서 VS Code 실행",
 		switchLine: "Pi와 함께 시작합니다. VS Code를 여는 사람은 내 권한으로 파일을 고치고 터미널을 쓸 수 있습니다.",
 		license: "켜면 Microsoft의 VS Code Server 라이선스에 동의하게 됩니다.",
@@ -45,6 +48,9 @@ export const messages = vscodePlugin.messages({
 		failed: "실행되지 않음",
 		open: "VS Code 열기",
 		openFolder: "이 폴더 열기",
+		newTab: "새 탭에서 열기",
+		reload: "여기서 VS Code를 보려면 이 페이지를 새로 고치세요.",
+		tabOnly: "Radius로 접속하면 새 탭에서 열립니다. Radius가 다른 화면 안에 띄우는 것을 막기 때문입니다.",
 		firstTime: "처음 열 때는 VS Code Server를 내려받느라 1분쯤 걸립니다.",
 		notInstalled: "이 기기에 VS Code가 없습니다. 설치하면 저절로 시작합니다.",
 		stopped: "VS Code가 멈췄습니다. 곧 다시 시작합니다.",

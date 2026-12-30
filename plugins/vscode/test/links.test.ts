@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { it } from "node:test";
 import type { Ready } from "../contract.ts";
-import { baseFor, linkTo, originOf } from "../links.ts";
+import { baseFor, framable, linkTo, originOf } from "../links.ts";
 
 const ready: Ready = {
 	kind: "ready",
@@ -13,8 +13,9 @@ const ready: Ready = {
 const OWN = "https://mac.tail.ts.net:8443";
 
 it("takes the port on this device and the forward elsewhere", () => {
-	for (const here of ["localhost", "127.0.0.1", "[::1]", "pi.localhost"])
+	for (const here of ["127.0.0.1", "[::1]", "pi.localhost"])
 		assert.equal(baseFor(here, ready, OWN), "http://127.0.0.1:1");
+	assert.equal(baseFor("localhost", ready, OWN), "http://localhost:1");
 	assert.equal(baseFor("pi.radius.example", ready, ""), "https://f.example");
 	assert.equal(baseFor("pi.radius.example", ready, OWN), "https://f.example");
 });
@@ -23,6 +24,13 @@ it("takes the owner's address on their own network, and where nothing is forward
 	assert.equal(baseFor("mac.tail.ts.net", ready, OWN), OWN);
 	assert.equal(baseFor("elsewhere.example", { ...ready, remote: null }, OWN), OWN);
 	assert.equal(baseFor("elsewhere.example", { ...ready, remote: null }, ""), undefined);
+});
+
+it("shows VS Code inside a page of its own host name alone", () => {
+	for (const here of ["localhost", "127.0.0.1", "mac.tail.ts.net"])
+		assert.equal(framable(here, baseFor(here, ready, OWN)!), true);
+	for (const here of ["pi.localhost", "pi.radius.example"])
+		assert.equal(framable(here, baseFor(here, ready, OWN)!), false);
 });
 
 it("puts the token and the whole folder into the link", () => {

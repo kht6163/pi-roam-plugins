@@ -51,10 +51,13 @@ it("opens the folder its conversation works in", async () => {
 	page.render(<Pane session={session as string as SessionId} />);
 	await page.screen.findByText("/usr");
 	await page.user.click(await page.screen.findByRole("button", { name: "Turn on" }));
-	const link = await waitFor(() => {
-		const found = document.querySelector<HTMLAnchorElement>("[data-vscode-open]");
-		assert.equal(found?.textContent, "Open this folder");
-		return found!;
+	const frame = await waitFor(() => {
+		const found = document.querySelector<HTMLIFrameElement>("[data-vscode-frame]");
+		assert.ok(found);
+		return found;
 	});
-	assert.equal(new URL(link.href).searchParams.get("folder"), "/usr");
+	const src = new URL(frame.src);
+	assert.equal(src.hostname, window.location.hostname);
+	assert.equal(src.searchParams.get("folder"), "/usr");
+	assert.equal(document.querySelector<HTMLAnchorElement>("[data-vscode-tab]")?.href, frame.src);
 });

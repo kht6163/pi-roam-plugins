@@ -5,11 +5,20 @@ const LOOPBACK = new Set(["localhost", "127.0.0.1", "[::1]"]);
 
 /** The address for a page at host name `here`; `undefined`: none reaches this device from there. */
 export function baseFor(here: string, ready: Ready, address: string): string | undefined {
+	if (here === "localhost") return ready.local.replace("127.0.0.1", here);
 	if (LOOPBACK.has(here) || here.endsWith(".localhost")) return ready.local;
 	const own = address === "" ? undefined : address;
 	// A page opened over the owner's own network stays on it; any other takes the forward first.
 	if (own !== undefined && new URL(own).hostname === here) return own;
 	return ready.remote ?? own;
+}
+
+/**
+ * Whether a page at host name `here` can show `base` inside itself: only at its own host name, where the browser takes
+ * VS Code's cookies for the page's own. Radius lets no page show its sign-in, so its forwards open in a tab.
+ */
+export function framable(here: string, base: string): boolean {
+	return new URL(base).hostname === here;
 }
 
 /** `base` opening `folder` (none: where VS Code was last). VS Code takes the token off the address at once. */

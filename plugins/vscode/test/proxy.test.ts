@@ -3,15 +3,15 @@ import { createServer } from "node:http";
 import { connect } from "node:net";
 import { after, before, it } from "node:test";
 import { type Running, startCode } from "../program.ts";
-import { type OpenProxy, openProxy } from "../proxy.ts";
+import { framedBy, type OpenProxy, openProxy } from "../proxy.ts";
 import { fakeCode } from "./fake-code.ts";
 
 let running: Running;
 let proxy: OpenProxy;
 before(async () => {
-	const { bin } = await fakeCode();
-	running = await startCode(`${bin}/code`, "secret", process.env);
-	proxy = await openProxy(running.socket, 0);
+	const { bin, home } = await fakeCode();
+	running = await startCode({ code: `${bin}/code`, token: "secret", env: process.env, data: `${home}/data` });
+	proxy = await openProxy(running.socket, 0, () => ["http://localhost:1"]);
 });
 after(async () => {
 	await proxy.close();
@@ -33,6 +33,23 @@ it("leaves everything else as it is, a refusal too", async () => {
 	assert.equal(await (await fetch(at("/file?tkn=secret"))).text(), "<script>1</script>");
 	assert.equal((await fetch(at("/"))).status, 403);
 	assert.equal((await fetch(at("/?tkn=wrong"))).status, 403);
+});
+
+it("lets the Pi's page frame every answer, and no other page", async () => {
+	const { headers } = await fetch(at("/?tkn=secret"));
+	assert.equal(headers.get("x-frame-options"), null);
+	assert.equal(
+		headers.get("content-security-policy"),
+		"script-src 'nonce-abc_-1', frame-ancestors 'self' http://localhost:1",
+	);
+	assert.match((await fetch(at("/"))).headers.get("content-security-policy") ?? "", /^frame-ancestors 'self' http/);
+	const untouched = { "x-frame-options": "SAMEORIGIN" };
+	assert.equal(framedBy(untouched, []), untouched);
+});
+
+it("keeps the Pi's cookies from VS Code", async () => {
+	const answer = await fetch(at("/args?tkn=secret"), { headers: { cookie: "pi=1; vscode-tkn=a=b; other=vscode" } });
+	assert.equal(((await answer.json()) as { cookie: string }).cookie, "vscode-tkn=a=b");
 });
 
 it("carries a WebSocket both ways", async () => {
@@ -57,14 +74,14 @@ it("takes another port when its own is taken", async () => {
 	const other = createServer().listen(0, "127.0.0.1");
 	await new Promise((resolve) => other.once("listening", resolve));
 	const { port } = other.address() as { port: number };
-	const second = await openProxy(running.socket, port);
+	const second = await openProxy(running.socket, port, () => []);
 	assert.notEqual(second.port, port);
 	await second.close();
 	other.close();
 });
 
 it("says so when VS Code is gone", async () => {
-	const lost = await openProxy(`${running.socket}-none`, 0);
+	const lost = await openProxy(`${running.socket}-none`, 0, () => []);
 	assert.equal((await fetch(`http://127.0.0.1:${lost.port}/`)).status, 502);
 	await lost.close();
 });

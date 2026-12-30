@@ -1,10 +1,12 @@
 import assert from "node:assert/strict";
+import { join } from "node:path";
 import { afterEach, beforeEach, it } from "node:test";
 import { fileURLToPath } from "node:url";
 import { type Ctx, BACKGROUND_CONTEXT as context, type PiRoamPrincipal, until } from "@earendil-works/pi-roam/v1";
 import { owner, person, refused, type TestServer, testServer, within } from "@earendil-works/pi-roam/v1/testing";
 import { type Ready, VsCode } from "../contract.ts";
 import { linkTo } from "../links.ts";
+import { vscodePlugin } from "../plugin.ts";
 import { server } from "./with-code.ts";
 
 const ROOT = fileURLToPath(new URL("../", import.meta.url));
@@ -51,6 +53,14 @@ it("starts off; switched on it runs behind a private forward, and off it closes 
 		assert.equal(remote, `https://p${new URL(local).port}.example`);
 		assert.equal(await status(linkTo(local, token)), 200);
 		assert.equal(await status(local), 403);
+		const said = await fetch(`${local}/args?tkn=${token}`);
+		const { args } = (await said.json()) as { args: string[] };
+		assert.equal(args[args.indexOf("--commit-id") + 1], "ab".repeat(20));
+		assert.equal(args[args.indexOf("--server-data-dir") + 1], join(t.dataDir, vscodePlugin.name));
+		assert.match(said.headers.get("content-security-policy") ?? "", new RegExp(`http://localhost:${t.port}( |$)`));
+		// The Pi's page may show it.
+		const page = await fetch(`http://127.0.0.1:${t.port}/`);
+		assert.match(page.headers.get("content-security-policy") ?? "", new RegExp(`frame-src[^;]* ${local}[ ;]`));
 		await editor.setOn({ on: false }, ctx);
 		await until(editor.status, (now) => now.kind === "off", within("off", ctx));
 		await until(editor.on, (now) => !now, ctx);

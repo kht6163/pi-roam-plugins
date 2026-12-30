@@ -2,7 +2,9 @@
 // `code serve-web` and its proxy running, starts them again when they end, and keeps a private port forward to the
 // proxy where the Pi can forward (Radius). The port and the token are kept, so a bookmark survives a restart.
 import { randomBytes } from "node:crypto";
+import { join } from "node:path";
 import {
+	arr,
 	bool,
 	type Context,
 	contribute,
@@ -21,13 +23,13 @@ import {
 } from "@earendil-works/pi-roam/v1";
 import { type MachineId, ThisDevice } from "@earendil-works/pi-roam/v1/environments";
 import type { MachineForwards } from "@earendil-works/pi-roam/v1/ports";
-import { OneThing } from "@earendil-works/pi-roam/v1/server";
+import { Http, OneThing, ServerRuntime } from "@earendil-works/pi-roam/v1/server";
 import { ForwardCarriers } from "@earendil-works/pi-roam/v1/server/ports";
 import { Address, Status } from "./contract.ts";
 import { originOf } from "./links.ts";
 import { messages } from "./messages.ts";
 import { vscodePlugin } from "./plugin.ts";
-import { findCode, shellEnv, startCode } from "./program.ts";
+import { buildOf, findCode, shareExtensions, shellEnv, startCode } from "./program.ts";
 import { openProxy } from "./proxy.ts";
 
 const FIRST_PORT = 48_740;
@@ -43,6 +45,8 @@ export const Editor = vscodePlugin.local("editor-process", {
 		address: Address,
 		status: Status,
 		device: str(),
+		/** Where the Pi's page finds VS Code for a frame, as CSP sources. */
+		frames: arr(str()),
 		setOn: method(obj({ on: bool(), person: PersonId })),
 		setAddress: method(obj({ address: Address })),
 	},
@@ -76,6 +80,7 @@ export function serveEditor(host: FacetHost<PiRoamPrincipal>): void {
 		const kept = self.document(Kept);
 		const phase = self.writable<Phase>(STARTING);
 		const device = self.get(OneThing, { kind: ThisDevice.name }).thing;
+		const runtime = self.registry(ServerRuntime);
 		const carriers = self.registry(ForwardCarriers);
 		const carrier = () => carriers.value.get(ThisDevice.name)?.value;
 		const forwards = self.follow(carriers, async (table, observer, ctx) => {
@@ -103,6 +108,16 @@ export function serveEditor(host: FacetHost<PiRoamPrincipal>): void {
 			if (found !== undefined) await carrier()?.close(device.value as MachineId, found.forward, ctx);
 		};
 
+		/** The Pi's own pages: on this device at its port, and at the host name of the owner's address. */
+		const framers = () => {
+			const port = runtime.value.listening()?.port;
+			const { address } = kept.value;
+			return [
+				...(port === undefined ? [] : [`http://localhost:${port}`, `http://127.0.0.1:${port}`]),
+				...(address === "" ? [] : [`${new URL(address).protocol}//${new URL(address).hostname}:*`]),
+			];
+		};
+
 		/** One run, until it ends or `signal` does. */
 		const run = async (signal: AbortSignal, ctx: Context): Promise<Phase> => {
 			if (process.platform === "win32") return { kind: "failed", why: "windows", details: "" };
@@ -116,9 +131,12 @@ export function serveEditor(host: FacetHost<PiRoamPrincipal>): void {
 					draft.token = token;
 				}, ctx);
 			}
-			const running = await startCode(code, token, env, signal);
+			const data = join(runtime.value.dataDir, vscodePlugin.name);
+			await shareExtensions(data, env);
+			const build = await buildOf(code, env, signal);
+			const running = await startCode({ code, token, env, data, build }, signal);
 			try {
-				const proxy = await openProxy(running.socket, kept.value.port);
+				const proxy = await openProxy(running.socket, kept.value.port, framers);
 				try {
 					if (proxy.port !== kept.value.port)
 						await kept.change((draft) => {
@@ -185,6 +203,11 @@ export function serveEditor(host: FacetHost<PiRoamPrincipal>): void {
 			on,
 			address: self.derive([kept], ([now]) => now.address),
 			device,
+			frames: self.derive([kept], ([{ port, address }]) => [
+				`http://localhost:${port}`,
+				`http://127.0.0.1:${port}`,
+				...(address === "" ? [] : [address]),
+			]),
 			status: self.derive([kept, phase, forwards], ([own, now, given]) => statusOf(own, now, given)),
 			setOn: async ({ on: next, person }, ctx) => {
 				await kept.change((draft) => {
@@ -205,7 +228,11 @@ export function serveEditor(host: FacetHost<PiRoamPrincipal>): void {
 		};
 	});
 	contribute(host, vscodePlugin.id("editor-holder"), (self) => {
-		self.get(Editor, {});
+		const { frames } = self.get(Editor, {});
+		self.contribute(
+			Http,
+			self.derive([frames], ([sources]) => ({ csp: { "frame-src": sources } })),
+		);
 	});
 }
 

@@ -13,7 +13,14 @@ export default defineFacet((_host, self) => {
 		{ slot: "this-pi", part: vscodePlugin.id("settings"), order: 40, component: VsCodeSettingRow },
 	]);
 	self.contribute(SessionParts, [
-		sidePart({ token: Pane, title: messages.message("title"), icon: CodeIcon, component: VsCodePane }),
+		sidePart({
+			token: Pane,
+			title: messages.message("title"),
+			icon: CodeIcon,
+			component: VsCodePane,
+			// Loading VS Code again takes seconds and loses where the person was.
+			keepMounted: true,
+		}),
 	]);
 	self.contribute(Translations, messages.translations);
 });

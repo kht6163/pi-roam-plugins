@@ -1,7 +1,7 @@
 // The `code serve-web` process: where `code` is, and one run of it.
 import { spawn } from "node:child_process";
 import { constants } from "node:fs";
-import { access, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { access, mkdir, mkdtemp, readlink, rm, symlink, writeFile } from "node:fs/promises";
 import { request } from "node:http";
 import { homedir, tmpdir } from "node:os";
 import { delimiter, join } from "node:path";
@@ -66,6 +66,37 @@ export async function findCode(env: Env, platform: NodeJS.Platform = process.pla
 	return undefined;
 }
 
+/** The build of the VS Code installed here (`code --version`'s second line); `undefined` when it doesn't say. */
+export async function buildOf(code: string, env: Env, signal?: AbortSignal): Promise<string | undefined> {
+	const run = runProgram(code, ["--version"], {
+		env,
+		cwd: homedir(),
+		timeoutMs: 20_000,
+		maxBytes: 64 * 1024,
+		texts: TEXTS,
+		...(signal === undefined ? {} : { signal }),
+	});
+	return run.then(
+		({ stdout }) => /^[0-9a-f]{40}$/m.exec(stdout.toString("utf8"))?.[0],
+		() => undefined,
+	);
+}
+
+/**
+ * Makes `data` the web VS Code's folder, with the extensions of the VS Code installed here: one folder for both, as two
+ * windows of one VS Code share it, so what is installed in either is in the other.
+ */
+export async function shareExtensions(data: string, env: Env): Promise<void> {
+	const shared = env.VSCODE_EXTENSIONS ?? join(env.HOME ?? homedir(), ".vscode", "extensions");
+	const link = join(data, "extensions");
+	await mkdir(data, { recursive: true, mode: 0o700 });
+	await mkdir(shared, { recursive: true });
+	if ((await readlink(link).catch(() => undefined)) === shared) return;
+	// A link to an older place alone is replaced: `rm` refuses a real folder.
+	await rm(link, { force: true });
+	await symlink(shared, link);
+}
+
 /**
  * Runs `"$@"` in this shell's process group and ends the whole group when it exits or when standard input closes, which
  * the system does however the Pi ended: no VS Code outlives it, nor `$0`, the folder with the token.
@@ -91,14 +122,26 @@ export type Running = {
 	stop(): Promise<void>;
 };
 
+/** What a run takes: the command, the token it asks for, its folder (`data`) and the build it serves (none: the newest). */
+export type Start = {
+	readonly code: string;
+	readonly token: string;
+	readonly env: Env;
+	readonly data: string;
+	readonly build?: string | undefined;
+};
+
 /** Starts `code serve-web` on a private socket, answering once it takes requests; rejects with what it printed. */
-export async function startCode(code: string, token: string, env: Env, signal?: AbortSignal): Promise<Running> {
+export async function startCode({ code, token, env, data, build }: Start, signal?: AbortSignal): Promise<Running> {
 	// 0700, for this user alone.
 	const folder = await mkdtemp(join(tmpdir(), "pi-vscode-"));
 	const socket = join(folder, "s");
 	const tokenFile = join(folder, "token");
 	await writeFile(tokenFile, token, { mode: 0o600 });
 	const serve = ["serve-web", "--socket-path", socket, "--connection-token-file", tokenFile];
+	serve.push("--server-data-dir", data);
+	// The installed VS Code's own build: the two share their extensions, which are picked for a version.
+	if (build !== undefined) serve.push("--commit-id", build);
 	const child = spawn("/bin/sh", ["-c", WITH_PARENT, folder, code, ...serve, "--accept-server-license-terms"], {
 		env: { ...env },
 		cwd: homedir(),
