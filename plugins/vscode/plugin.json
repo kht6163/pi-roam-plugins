@@ -1,7 +1,7 @@
 {
 	"$schema": "https://pi.dev/schemas/pi-roam-plugin.schema.json",
 	"name": "kht6163.vscode",
-	"version": "0.1.0",
+	"version": "0.1.1",
 	"title": "VS Code",
 	"description": "Runs VS Code for the web on this Pi's machine and opens a session's folder in it, also from another device.",
 	"icon": "code",

@@ -68,12 +68,12 @@ export async function findCode(env: Env, platform: NodeJS.Platform = process.pla
 
 /**
  * Runs `"$@"` in this shell's process group and ends the whole group when it exits or when standard input closes, which
- * the system does however the Pi ended: no VS Code outlives it.
+ * the system does however the Pi ended: no VS Code outlives it, nor `$0`, the folder with the token.
  */
 const WITH_PARENT = `exec 3<&0
 "$@" </dev/null 3<&- &
 child=$!
-( cat <&3 >/dev/null; kill -TERM -$$ ) &
+( cat <&3 >/dev/null; rm -rf "$0"; kill -TERM -$$ ) &
 wait $child
 code=$?
 trap '' TERM
@@ -99,7 +99,7 @@ export async function startCode(code: string, token: string, env: Env, signal?: 
 	const tokenFile = join(folder, "token");
 	await writeFile(tokenFile, token, { mode: 0o600 });
 	const serve = ["serve-web", "--socket-path", socket, "--connection-token-file", tokenFile];
-	const child = spawn("/bin/sh", ["-c", WITH_PARENT, "sh", code, ...serve, "--accept-server-license-terms"], {
+	const child = spawn("/bin/sh", ["-c", WITH_PARENT, folder, code, ...serve, "--accept-server-license-terms"], {
 		env: { ...env },
 		cwd: homedir(),
 		detached: true,

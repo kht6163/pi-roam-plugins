@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { existsSync } from "node:fs";
+import { dirname } from "node:path";
 import { it } from "node:test";
 import { fileURLToPath } from "node:url";
 import { findCode, readEnv, shellEnv, startCode } from "../program.ts";
@@ -61,4 +62,5 @@ it("ends with the process that started it, however that ended", async () => {
 		assert.ok(tries < 100, "it still runs");
 		await new Promise((resolve) => setTimeout(resolve, 50));
 	}
+	assert.equal(existsSync(dirname(socket)), false);
 });
