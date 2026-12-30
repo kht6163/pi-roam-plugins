@@ -1,0 +1,63 @@
+/* From the window's top, where a session's tabs are: the coding app leaves its row free above any other view. */
+.screen[data-grid-tabs] {
+	flex: 1;
+	display: flex;
+	flex-direction: column;
+	min-block-size: 0;
+	min-inline-size: 0;
+	margin-block-start: calc(-1 * var(--title-row-block-size, 0px));
+}
+
+/* What the coding app wraps a view in (`useReach`): it would inset the tabs and cut them off at its row. */
+[data-grid-tabs-reach] {
+	overflow: visible;
+	margin: 0;
+	padding: 0;
+}
+
+/* The grid, a conversation: as high as its pane, and scrolled inside. */
+.fill {
+	display: flex;
+	flex-direction: column;
+	block-size: 100%;
+}
+
+/* Any other view, which its pane scrolls. */
+.tab {
+	display: flex;
+	flex-direction: column;
+	min-block-size: 100%;
+	padding: var(--semantic-dimension-space-padding-small)
+		var(--pane-inset, var(--semantic-dimension-space-padding-small));
+	box-sizing: border-box;
+}
+
+/* A subagent's conversation keeps its own room. */
+.tab:has([data-main-foot]) {
+	padding: 0;
+}
+
+/* A phone's row of tabs scrolls: many of them would shrink each other to a letter. */
+.screen [data-pane-chip] {
+	flex: none;
+}
+
+.screen [data-pane-chip] > [role="tab"] {
+	padding: 0;
+	border: 0;
+	background: none;
+	color: inherit;
+	font: inherit;
+}
+
+.menu {
+	max-block-size: min(32rem, var(--available-height));
+	max-inline-size: min(20rem, var(--available-width));
+	overflow-y: auto;
+}
+
+.heading {
+	padding: var(--semantic-dimension-space-padding-small) var(--semantic-dimension-space-padding-medium);
+	color: var(--semantic-color-text-secondary);
+	font-size: 0.8125rem;
+}

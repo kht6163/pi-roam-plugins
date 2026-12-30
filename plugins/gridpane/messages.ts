@@ -2,15 +2,21 @@ import { gridPanePlugin } from "./plugin.ts";
 
 export const messages = gridPanePlugin.messages({
 	en: {
-		title: "Kurowire grid",
+		grid: "Grid",
+		add: "Add a view",
 		loading: "Loading…",
-		choose: "Which grid?",
-		none: "No grid reaches this session. Make one in the session's project; a session outside it can't show it.",
+		gone: "Not available",
+		viewsOf: (name: string) => `Work in: ${name}`,
+		conversations: "Conversations",
+		newSession: "New session",
 	},
 	ko: {
-		title: "Kurowire 그리드",
+		grid: "그리드",
+		add: "보기 추가",
 		loading: "불러오는 중…",
-		choose: "어느 그리드를 열까요?",
-		none: "이 세션에서 볼 수 있는 그리드가 없습니다. 세션이 속한 프로젝트에 그리드를 만드세요. 다른 프로젝트의 그리드는 열 수 없습니다.",
+		gone: "사용할 수 없음",
+		viewsOf: (name: string) => `작업 위치: ${name}`,
+		conversations: "대화",
+		newSession: "새 세션",
 	},
 });
