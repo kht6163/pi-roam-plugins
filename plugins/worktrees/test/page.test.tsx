@@ -6,6 +6,7 @@ import {
 	BACKGROUND_CONTEXT,
 	PI_WORKSPACE,
 	sessionOf,
+	until,
 	Workspace,
 	type WorkspaceId,
 	withTicks,
@@ -14,6 +15,7 @@ import { Project } from "@earendil-works/pi-roam/v1/coding";
 import { SessionWorkspace } from "@earendil-works/pi-roam/v1/sessions";
 import { componentPage } from "@earendil-works/pi-roam/v1/testing/component";
 import { waitFor } from "@testing-library/dom";
+import { Worktrees } from "../contract.ts";
 import { StartSection } from "../start.tsx";
 import { WorktreeButton } from "../worktree.tsx";
 
@@ -61,6 +63,38 @@ it("starts a session from the button, shows its worktree and deletes it", async 
 	await user.click(await pressable("data-worktrees-close"));
 	await waitFor(() => assert.equal(one("[data-worktrees-button]"), null), { timeout: 10_000 });
 	await waitFor(() => assert.equal(opened(), place));
+});
+
+it("starts one session when asked again while it is being made", async () => {
+	const page = await componentPage({ as: "owner" });
+	const { user } = page;
+	const place = await page.host.root(async (ctx) => {
+		const pi = withTicks(await ctx.get(Workspace, { workspace: PI_WORKSPACE }), "make")!;
+		const input = { folder: "/tmp/pi-roam-worktrees-test/shop" };
+		return (await pi.makeWorkspace({ kind: Project.name, name: "Twice", input }, ctx)).workspace;
+	}, BACKGROUND_CONTEXT);
+	const sessions = () =>
+		page.host.root(async (ctx) => {
+			const worktrees = await ctx.get(Worktrees, {});
+			// In turn: after every start asked for so far.
+			await worktrees.losing({ workspace: place }, ctx);
+			return (await until(worktrees.sessions, () => true, ctx)).length;
+		}, BACKGROUND_CONTEXT);
+	const opened = () => page.moves.filter(({ to }) => to.includes("/w/")).length;
+	const before = await sessions();
+	page.render(<StartSection root={PI_WORKSPACE} />);
+	const ask = async () => {
+		await user.click(await pressable("data-worktrees-start"));
+		await user.click(await pressable(`data-worktrees-project="${place}"`));
+	};
+	await ask();
+	await user.keyboard("{Escape}");
+	await waitFor(() => assert.equal(one("[data-worktrees-sheet]"), null));
+	assert.equal(opened(), 0);
+	await ask();
+	await waitFor(() => assert.equal(one("[data-worktrees-sheet]"), null), { timeout: 15_000 });
+	assert.equal(await sessions(), before + 1);
+	assert.equal(opened(), 1);
 });
 
 it("offers it to owners alone", async () => {

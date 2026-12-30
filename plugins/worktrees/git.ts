@@ -13,8 +13,11 @@ export type Shell = (
 
 export type Worktree = { readonly root: string; readonly folder: string };
 
-/** Not copied: what a project's tools build anew, so two never share a cache, and other worktrees. */
-const LEFT = new Set([
+/** Never copied: other worktrees, and Python's environments, whose files name the folder they were made in. */
+const NEVER = new Set(["worktrees", ".worktrees", ".venv", "venv"]);
+
+/** Not copied unless `INCLUDE` names it: what a project's tools build anew, so two never share a cache. */
+const BUILT = new Set([
 	".next",
 	".nuxt",
 	".turbo",
@@ -30,9 +33,10 @@ const LEFT = new Set([
 	"coverage",
 	"DerivedData",
 	"__pycache__",
-	"worktrees",
-	".worktrees",
 ]);
+
+/** A project's list of what to copy, in the patterns of `.gitignore`; Claude Code and Codex read it too. */
+const INCLUDE = ".worktreeinclude";
 
 /** What the branches made here start with. */
 export const PREFIX = "pi/";
@@ -97,25 +101,43 @@ export async function addWorktree(shell: Shell, root: string, wanted: string): P
 	return worktree;
 }
 
+/** What git ignores in `root` by `rules`: a folder as one, with a `/` at its end, where all of it is. */
+const ignoredBy = async (shell: Shell, root: string, rules: string) =>
+	listed(await answered(shell, root, "ls-files", "-z", "--others", "--ignored", "--directory", rules));
+
+/** What to copy: of what git ignores, what the project's `INCLUDE` names, or without one all but what is built. */
+async function toCopy(shell: Shell, root: string): Promise<string[]> {
+	const isIn = (names: ReadonlySet<string>) => (path: string) => path.split("/").some((part) => names.has(part));
+	const ignored = (await ignoredBy(shell, root, "--exclude-standard")).filter((path) => !isIn(NEVER)(path));
+	if ((await shell(["test", "-f", `${root}/${INCLUDE}`], root)).code !== 0)
+		return ignored.filter((path) => !isIn(BUILT)(path));
+	const named = (await ignoredBy(shell, root, `--exclude-from=${root}/${INCLUDE}`)).filter(
+		// A package's own `.env` alone would leave a `node_modules` with nothing else in it.
+		(path) => !isIn(NEVER)(path) && !/(^|\/)node_modules\/./.test(path),
+	);
+	const below = (path: string, all: readonly string[]) =>
+		all.some((each) => each === path || (each.endsWith("/") && path.startsWith(each)));
+	return [
+		...new Set([...ignored.filter((path) => below(path, named)), ...named.filter((path) => below(path, ignored))]),
+	];
+}
+
+/**
+ * Clones a file or a whole folder in one call of macOS (`clonefileat`, from the working folder: -2; a link as a link:
+ * 1), where `cp -c` makes one for each file: 0.5 s instead of 6 for a `node_modules` of 39,000. Apple advises against it
+ * for folders, so `cp` does it where this fails, as where something is there already.
+ */
+const CLONE = ["/usr/bin/perl", "-e", "exit(syscall(462, -2, $ARGV[0], -2, $ARGV[1], 1) == 0 ? 0 : 1)"];
+
 /** Copies what git ignores (dependencies, local settings), by clones that share their storage where the disk can. */
 async function copyIgnored(shell: Shell, { root, folder }: Worktree): Promise<void> {
-	const ignored = await answered(
-		shell,
-		root,
-		"ls-files",
-		"-z",
-		"--others",
-		"--exclude-standard",
-		"--ignored",
-		"--directory",
-	);
 	const isMac = (await shell(["uname", "-s"], root)).out.trim() === "Darwin";
 	const clone = isMac ? ["cp", "-cRp"] : ["cp", "-Rp", "--reflink=auto"];
-	for (const path of listed(ignored)) {
+	for (const path of await toCopy(shell, root)) {
 		const clean = path.replace(/\/$/, "");
-		if (clean.split("/").some((part) => LEFT.has(part))) continue;
 		const parent = `${folder}/${clean}`.slice(0, `${folder}/${clean}`.lastIndexOf("/"));
 		await shell(["mkdir", "-p", parent], root);
+		if (isMac && (await shell([...CLONE, `${root}/${clean}`, `${folder}/${clean}`], root)).code === 0) continue;
 		const by = (way: readonly string[]) => shell([...way, `${root}/${clean}`, `${parent}/`], root);
 		if ((await by(clone)).code === 0) continue;
 		const { code, err } = await by(["cp", "-Rp"]);

@@ -1,6 +1,6 @@
 // Sessions in worktrees on a real Pi, of a real repository.
 import assert from "node:assert/strict";
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, readFileSync, readlinkSync, symlinkSync } from "node:fs";
 import { rm } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { afterEach, beforeEach, it } from "node:test";
@@ -76,7 +76,7 @@ const remove = (workspace: WorkspaceId, from: WorkspaceId = place) =>
 	});
 const losing = (workspace: WorkspaceId) =>
 	asOwner(async (ctx) => (await ctx.get(Worktrees, {})).losing({ workspace }, ctx));
-/** Once the sessions with a worktree are `left`: a deleted one's goes after the call. */
+/** Once the sessions with a worktree are `left`: a deleted one's goes after the call, an archived one's after a start. */
 const leaves = (left: readonly SessionId[]) =>
 	asOwner(async (ctx) => {
 		const { sessions } = await ctx.get(Worktrees, {});
@@ -88,6 +88,8 @@ const worktrees = () => git(root, "worktree", "list").split("\n").length - 1;
 
 it("starts each session in a worktree of its own, ready to run, and leaves the project's folder alone", async () => {
 	write(join(root, "app/a.txt"), "mine, not committed\n");
+	write(join(root, ".git/info/exclude"), "linked\n");
+	symlinkSync("../shop/.env", join(root, "linked"));
 	const [first, second] = await Promise.all([start(), start()]);
 	const folders = await Promise.all([first, second].map((session) => folderOf(session!)));
 	assert.equal(new Set(folders).size, 2);
@@ -96,12 +98,38 @@ it("starts each session in a worktree of its own, ready to run, and leaves the p
 		assert.equal(readFileSync(join(folder, "a.txt"), "utf8"), "one\n");
 		assert.equal(readFileSync(join(folder, "../.env"), "utf8"), "SECRET=1");
 		assert.ok(existsSync(join(folder, "../node_modules/pkg/index.js")));
+		assert.equal(readlinkSync(join(folder, "../linked")), "../shop/.env");
 		assert.ok(!existsSync(join(folder, "../dist")));
 		assert.match(git(folder, "branch", "--show-current"), /^pi\/\d{4}-\d{6}(-2)?$/);
 	}
 	assert.equal(git(root, "branch", "--show-current"), "main");
 	assert.equal(readFileSync(join(root, "app/a.txt"), "utf8"), "mine, not committed\n");
 	assert.deepEqual((await sessions()).toSorted(), [first, second].toSorted());
+});
+
+it("copies only what .worktreeinclude names of what git ignores, and never a Python environment", async () => {
+	write(join(root, ".venv/bin/python"), "1");
+	write(join(root, "secrets/a.json"), "1");
+	write(join(root, "secrets/b.json"), "1");
+	write(join(root, "node_modules/pkg/.env"), "1");
+	write(join(root, "app/.env"), "1");
+	write(join(root, "mine.txt"), "1");
+	write(join(root, ".git/info/exclude"), ".venv/\nsecrets/\n");
+	const copied = async () => {
+		const folder = join(await folderOf(await start()), "..");
+		const ignored = git(folder, "ls-files", "--others", "--ignored", "--exclude-standard").split("\n");
+		assert.ok(!existsSync(join(folder, "mine.txt")));
+		return ignored.filter(Boolean).toSorted();
+	};
+	const modules = ["node_modules/pkg/.env", "node_modules/pkg/index.js"];
+	assert.deepEqual(await copied(), [".env", "app/.env", ...modules, "secrets/a.json", "secrets/b.json"]);
+
+	write(join(root, ".worktreeinclude"), "# settings\n.env\nsecrets/a.json\ndist/\n.venv/\nmine.txt\n");
+	assert.deepEqual(await copied(), [".env", "app/.env", "dist/built.js", "secrets/a.json"]);
+	write(join(root, ".worktreeinclude"), "node_modules/\n");
+	assert.deepEqual(await copied(), modules);
+	write(join(root, ".worktreeinclude"), "");
+	assert.deepEqual(await copied(), []);
 });
 
 it("merges what is committed, and says what is in the way", async () => {
@@ -171,8 +199,8 @@ it("deletes the worktrees of archived sessions at the next start, but for those 
 	await archive(idle);
 	await archive(busy);
 	const next = await start();
+	await leaves([busy, live, next]);
 	assert.deepEqual([existsSync(idleFolder), existsSync(busyFolder)], [false, true]);
-	assert.deepEqual((await sessions()).toSorted(), [busy, live, next].toSorted());
 });
 
 it("deletes the worktree of a deleted session at once, archived or not, keeping work that is nowhere else", async () => {

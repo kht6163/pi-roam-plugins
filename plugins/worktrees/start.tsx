@@ -64,6 +64,16 @@ export function AskedStart() {
 	return place === undefined ? null : <StartSheet key={place} onClose={() => ask(undefined)} place={place} />;
 }
 
+/** The starts under way, by project: closing the sheet stops none, so asking again waits for the one there is. */
+const underWay = new Map<WorkspaceId, Promise<void>>();
+function once(place: WorkspaceId, start: () => Promise<void>): Promise<void> {
+	const now = underWay.get(place);
+	if (now !== undefined) return now;
+	const next = start().finally(() => underWay.delete(place));
+	underWay.set(place, next);
+	return next;
+}
+
 /** Starts one in `place` where that is a project, else asks for one of those below it. */
 function StartSheet({ place, onClose }: { readonly place: WorkspaceId; readonly onClose: () => void }) {
 	const { t } = useMessages(messages);
@@ -105,10 +115,13 @@ function Projects({
 	const action = useAction(plain);
 	const rows = places.kind === "ready" ? places.rows.filter(({ kind }) => kind === Project.name) : [];
 	const start = async (project: WorkspaceId) => {
-		const went = await action.run((ctx) => plain.start({ place: project, name: t("sessionName") }, ctx));
-		if (went.kind !== "done") return;
-		links.open({ kind: "workspace", workspace: went.value.session });
-		onStarted();
+		const went = await action.run((ctx) =>
+			once(project, async () => {
+				const { session } = await plain.start({ place: project, name: t("sessionName") }, ctx);
+				links.open({ kind: "workspace", workspace: session });
+			}),
+		);
+		if (went.kind === "done") onStarted();
 	};
 	const isProject = rows.some(({ workspace }) => workspace === place);
 	const started = useRef(false);

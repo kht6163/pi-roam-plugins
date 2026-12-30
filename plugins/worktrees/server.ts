@@ -189,18 +189,30 @@ export default defineFacet((host, self) => {
 					return work(await shellAt(connections.value, entry.place, entry.machine, root), entry, root);
 				});
 
-			/** Deletes the worktrees of a repository's removed sessions, and of archived ones without work of their own. */
-			const sweep = async (shell: Shell, machine: MachineId, repository: string, root: Root) => {
-				const here = store.entries.value.filter((entry) => entry.machine === machine && entry.root === repository);
-				if (here.length === 0) return;
-				const things = await root.get(Things, {});
-				const known = await things.archivedOf({ workspaces: here.map(({ session }) => session) }, root);
-				for (const entry of here) {
-					const session = known.find(({ workspace }) => workspace === entry.session);
-					if (session !== undefined && (!session.archived || hasOwnWork(await stateOf(shell, entry)))) continue;
-					await removeWorktree(shell, entry);
-					await store.drop({ session: entry.session }, root);
-				}
+			/**
+			 * Deletes the worktrees of a repository's removed sessions, and of archived ones without work of their own: in
+			 * a turn after this one, so a start doesn't wait for it. The page may be gone by then, so it holds its own.
+			 */
+			const sweepLater = (place: WorkspaceId, machine: MachineId, repository: string) => {
+				const { host } = runtime.value;
+				const keep = connections.value;
+				const work = async (root: Root) => {
+					const store = await root.get(Store, {});
+					const entries = await until(store.entries, () => true, root);
+					const here = entries.filter((entry) => entry.machine === machine && entry.root === repository);
+					const shell = await shellAt(keep, place, machine, root);
+					const things = await root.get(Things, {});
+					const known = await things.archivedOf({ workspaces: here.map(({ session }) => session) }, root);
+					for (const entry of here) {
+						const session = known.find(({ workspace }) => workspace === entry.session);
+						if (session !== undefined && (!session.archived || hasOwnWork(await stateOf(shell, entry)))) continue;
+						await removeWorktree(shell, entry);
+						await store.drop({ session: entry.session }, root);
+					}
+				};
+				inTurn(() => host.root(work, BACKGROUND_CONTEXT)).catch((error: unknown) =>
+					reportError("kht6163.worktrees: deleting worktrees of archived sessions", error, BACKGROUND_CONTEXT),
+				);
 			};
 
 			return {
@@ -216,14 +228,6 @@ export default defineFacet((host, self) => {
 						if (repository === undefined) throw refused("notGit");
 						if (!(await hasCommit(shell, repository.root))) throw refused("noCommit");
 						const worktree = await addWorktree(shell, repository.root, branchNow());
-						// After it, so none gets the folder of one just deleted.
-						await sweep(shell, machine, repository.root, root).catch((error: unknown) =>
-							reportError(
-								"kht6163.worktrees: deleting worktrees of archived sessions",
-								error,
-								BACKGROUND_CONTEXT,
-							),
-						);
 						try {
 							const works = [worktree.folder, repository.below].filter((each) => each !== "").join("/");
 							const { workspace } = await makeWorkspace(
@@ -242,6 +246,8 @@ export default defineFacet((host, self) => {
 							);
 							const session = sessionOf(workspace);
 							await store.put({ session, place, machine, ...worktree }, root);
+							// After it, so none gets the folder of one just deleted.
+							sweepLater(place, machine, repository.root);
 							return { session };
 						} catch (error) {
 							await removeWorktree(shell, worktree);
