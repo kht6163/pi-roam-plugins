@@ -1,5 +1,5 @@
 // The settings: one thing in Pi, for every session. Data only: every facet imports it.
-import { admin, editor, int, lit, method, obj, opt, type Static, union, viewer } from "@earendil-works/pi-roam/v1";
+import { admin, arr, editor, int, lit, method, nul, obj, opt, str, union, viewer } from "@earendil-works/pi-roam/v1";
 import { messages } from "./messages.ts";
 import { compactionPlugin } from "./plugin.ts";
 import { PI_DEFAULT } from "./policy.ts";
@@ -8,8 +8,13 @@ import { PI_DEFAULT } from "./policy.ts";
 const StartAt = union([lit(PI_DEFAULT), int({ min: 50_000, max: 10_000_000 })]);
 const Room = int({ min: 10_000, max: 1_000_000 });
 
-export const LimitsSchema = obj({ startAt: StartAt, room: Room });
-export type LimitsValue = Static<typeof LimitsSchema>;
+const Model = str({ min: 1, max: 512 });
+
+export const LimitsSchema = obj({
+	startAt: StartAt,
+	room: Room,
+	models: arr(obj({ model: Model, startAt: StartAt })),
+});
 
 export const CompactionKind = compactionPlugin.thing("settings", {
 	version: 1,
@@ -17,13 +22,15 @@ export const CompactionKind = compactionPlugin.thing("settings", {
 	methods: {
 		/** Changes the fields given, keeps the others. */
 		configure: method(obj({ startAt: opt(StartAt), room: opt(Room) })),
+		/** Gives one model a start of its own; `null`: back to the one for every model. */
+		setModel: method(obj({ model: Model, startAt: union([StartAt, nul()]) })),
 	},
 	ticks: {
 		read: { label: messages.message("tickRead"), gives: ["limits"], atLeast: viewer },
 		use: { label: messages.message("tickUse"), for: "agents", gives: ["read"], atLeast: viewer },
 		edit: {
 			label: messages.message("tickEdit"),
-			gives: ["read", "configure"],
+			gives: ["read", "configure", "setModel"],
 			atLeast: { people: editor, agents: admin },
 		},
 	},

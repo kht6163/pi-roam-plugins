@@ -27,9 +27,7 @@ export default defineFacet((host) => {
 		thingHarness(self, CompactionKind, (things) => {
 			const use = withTicks(things.at(-1)?.ref, "use");
 			limits = use?.limits.value ?? DEFAULT_LIMITS;
-			return use === undefined
-				? {}
-				: { again: againWhen([use.limits], ({ startAt, room }) => `${startAt}/${room}`) };
+			return use === undefined ? {} : { again: againWhen([use.limits], (now) => JSON.stringify(now)) };
 		});
 
 		thingHarness(self, ModelProvider, (things) => ({

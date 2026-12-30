@@ -36,8 +36,8 @@ afterEach(async () => {
 	}
 });
 
-/** Changes the one settings thing as the machine's owner. */
-async function choose(change: { startAt?: number; room?: number }): Promise<void> {
+/** Changes the one settings thing as the machine's owner, and `faux-1`'s own start with `model`. */
+async function choose(change: { startAt?: number; room?: number }, model?: number | null): Promise<void> {
 	const { thing, pi } = await t.host.root(async (ctx) => {
 		const one = await ctx.get(OneThing, { kind: CompactionKind.name as KindName });
 		const thing = await until(one.thing, (id) => id !== "", within("the settings thing", ctx));
@@ -46,7 +46,9 @@ async function choose(change: { startAt?: number; room?: number }): Promise<void
 	const client = await t.client(await owner(t, context), context);
 	await client.root(async (ctx) => {
 		const held = await ctx.get(CompactionKind.contract, { workspace: pi, thing: thing as never });
-		await withTicks(held, "edit")!.configure(change, ctx);
+		const edit = withTicks(held, "edit")!;
+		await edit.configure(change, ctx);
+		if (model !== undefined) await edit.setModel({ model: "faux-1", startAt: model }, ctx);
 	}, context);
 }
 
@@ -86,6 +88,22 @@ it("compacts at the chosen size, not before", async () => {
 		await (await h.harness(context)).durable.waitForIdle(context);
 	}
 	assert.equal(await compactions(), 1);
+	assert.deepEqual(h.errors, []);
+});
+
+it("follows one model's own start, and its clearing", async () => {
+	assert.equal((await h.ask("Hello.", context)).status, "done");
+	assert.deepEqual(await overrides(), [], "400,000 is past this window");
+	await choose({}, 50_000);
+	await settled((all) => all.length === 1 && all[0]!.reserveTokens === WINDOW - 80_000);
+	for (const turn of [1, 2, 3, 4]) await h.ask(`${turn} ${LONG}`, context);
+	for (let more = 0; more < 5 && (await compactions()) === 0; more++) {
+		await h.ask("And now?", context);
+		await (await h.harness(context)).durable.waitForIdle(context);
+	}
+	assert.equal(await compactions(), 1);
+	await choose({}, null);
+	await settled((all) => all.length === 0);
 	assert.deepEqual(h.errors, []);
 });
 

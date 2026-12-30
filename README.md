@@ -4,18 +4,47 @@
 
 | 플러그인 | 하는 일 |
 | --- | --- |
-| [Early compaction](plugins/compaction/README.md) (`kht6163.compaction`) | 모델의 컨텍스트 창 크기와 상관없이, 정한 토큰 수에서 대화를 압축합니다. |
+| [Early compaction](plugins/compaction/README.md) (`kht6163.compaction`) | 정한 토큰 수에서 대화를 압축합니다. 모든 모델에 한 번에, 또는 모델마다 따로 정합니다. |
 
 ## 설치
 
-Pi Roam 1.12 이상이 필요합니다. 저장소를 받은 뒤 폴더째 설치합니다.
+Pi Roam 1.12 이상이 필요합니다.
+
+1. Pi Roam에서 **플러그인 → 플러그인 추가**(영어: **Plugins → Add plugin**)를 엽니다.
+2. 아래 주소를 붙여 넣습니다.
+
+   ```text
+   git:github.com/kht6163/pi-roam-plugins
+   ```
+
+터미널에서는 이렇게 설치합니다.
+
+```sh
+pi-roam plugin install git:github.com/kht6163/pi-roam-plugins
+```
+
+저장소의 플러그인이 모두 설치됩니다. 쓰지 않는 것은 플러그인 화면에서 끌 수 있습니다.
+
+특정 버전에 고정하려면 주소 뒤에 태그를 붙입니다.
+
+```text
+git:github.com/kht6163/pi-roam-plugins@v0.2.0
+```
+
+> [!NOTE]
+> 저장소가 비공개인 동안에는 Pi Roam이 돌아가는 컴퓨터의 git이 이 저장소를 읽을 수 있는 계정으로 로그인되어 있어야 합니다.
+
+> [!NOTE]
+> Pi Roam 플러그인의 서버 코드는 Pi의 데이터에 접근할 수 있습니다. 설치하기 전에 코드를 확인하세요.
+
+### 폴더로 설치
+
+코드를 고치면서 쓰려면 저장소를 받은 뒤 폴더의 전체 경로를 추가합니다. 고친 내용은 플러그인 화면에서 **적용**을 누르면 반영됩니다.
 
 ```sh
 git clone https://github.com/kht6163/pi-roam-plugins.git
 pi-roam plugin install "$PWD/pi-roam-plugins"
 ```
-
-Pi Roam의 Plugins 화면에서 폴더 경로를 추가해도 됩니다. 저장소의 플러그인이 모두 설치되며, 쓰지 않는 것은 Plugins 화면에서 끌 수 있습니다.
 
 ## 개발
 

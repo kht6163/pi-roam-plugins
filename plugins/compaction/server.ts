@@ -7,7 +7,7 @@ import { DEFAULT_LIMITS } from "./policy.ts";
 const StoredLimits = compactionPlugin.thingValue(CompactionKind, "limits", {
 	version: 1,
 	schema: LimitsSchema,
-	empty: { ...DEFAULT_LIMITS },
+	empty: { ...DEFAULT_LIMITS, models: [] },
 });
 
 export default defineFacet((host) => {
@@ -18,7 +18,12 @@ export default defineFacet((host) => {
 			return {
 				limits: () => limits.value,
 				configure: ({ startAt, room }, ctx) =>
-					limits.update((now) => ({ startAt: startAt ?? now.startAt, room: room ?? now.room }), ctx),
+					limits.update((now) => ({ ...now, startAt: startAt ?? now.startAt, room: room ?? now.room }), ctx),
+				setModel: ({ model, startAt }, ctx) =>
+					limits.update((now) => {
+						const others = now.models.filter((own) => own.model !== model);
+						return { ...now, models: startAt === null ? others : [...others, { model, startAt }] };
+					}, ctx),
 			};
 		},
 	});
