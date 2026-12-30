@@ -5,8 +5,11 @@ import { compactionPlugin } from "./plugin.ts";
 import { PI_DEFAULT } from "./policy.ts";
 
 /** At least 50,000: the system prompt, the summary and the 20,000 newest tokens must fit well below it. */
-const StartAt = union([lit(PI_DEFAULT), int({ min: 50_000, max: 10_000_000 })]);
-const Room = int({ min: 10_000, max: 1_000_000 });
+export const START_RANGE = { min: 50_000, max: 10_000_000 } as const;
+export const ROOM_RANGE = { min: 10_000, max: 1_000_000 } as const;
+
+const StartAt = union([lit(PI_DEFAULT), int(START_RANGE)]);
+const Room = int(ROOM_RANGE);
 
 const Model = str({ min: 1, max: 512 });
 

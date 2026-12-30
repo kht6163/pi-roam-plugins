@@ -20,6 +20,12 @@ export const messages = compactionPlugin.messages({
 		piStartsAt: (tokens: number, window: number) =>
 			`Starts at ${formatNumber(tokens)} tokens: Pi Roam's default for its ${formatNumber(window)} token window.`,
 		notOffered: "No provider offers this model now.",
+		custom: "Custom…",
+		customLabel: "Custom number of tokens",
+		customLine: (min: number, max: number) => `${formatNumber(min)} to ${formatNumber(max)}, such as 350000 or 350K.`,
+		outOfRange: (min: number, max: number) =>
+			`Enter a number of tokens from ${formatNumber(min)} to ${formatNumber(max)}.`,
+		save: "Save",
 		piDefault: "Pi Roam's default",
 		tokens: (tokens: number) => `${formatNumber(tokens)} tokens`,
 	},
@@ -41,6 +47,13 @@ export const messages = compactionPlugin.messages({
 		piStartsAt: (tokens: number, window: number) =>
 			`${formatNumber(tokens)}토큰에서 시작합니다. 창이 ${formatNumber(window)}토큰인 모델의 Pi Roam 기본값입니다.`,
 		notOffered: "지금은 이 모델을 제공하는 공급자가 없습니다.",
+		custom: "직접 입력…",
+		customLabel: "토큰 수 직접 입력",
+		customLine: (min: number, max: number) =>
+			`${formatNumber(min)}~${formatNumber(max)}. 350000, 350K, 35만처럼 입력합니다.`,
+		outOfRange: (min: number, max: number) =>
+			`${formatNumber(min)}에서 ${formatNumber(max)} 사이의 토큰 수를 입력하세요.`,
+		save: "저장",
 		piDefault: "Pi Roam 기본값",
 		tokens: (tokens: number) => `${formatNumber(tokens)}토큰`,
 	},

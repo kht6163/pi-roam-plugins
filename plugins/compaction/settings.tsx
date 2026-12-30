@@ -1,6 +1,5 @@
 import {
 	ErrorLine,
-	PickRow,
 	RowHeading,
 	RowList,
 	RowNote,
@@ -8,11 +7,11 @@ import {
 	useAction,
 	useMessages,
 } from "@earendil-works/pi-roam/v1/web";
-import { LimitRow } from "@earendil-works/pi-roam/v1/web/harness";
 import { useSessionModels } from "@earendil-works/pi-roam/v1/web/providers";
-import type { CompactionKind } from "./contract.ts";
+import { type CompactionKind, ROOM_RANGE, START_RANGE } from "./contract.ts";
 import { messages } from "./messages.ts";
-import { overrideFor, PI_DEFAULT, piStart, type SizedModel, startOf } from "./policy.ts";
+import { overrideFor, PI_DEFAULT, piStart, startOf } from "./policy.ts";
+import { TokensRow } from "./tokens-row.tsx";
 
 export const SETTINGS_READ = ["limits"] as const;
 
@@ -20,9 +19,6 @@ const STARTS = [
 	60_000, 80_000, 100_000, 120_000, 150_000, 200_000, 250_000, 300_000, 400_000, 500_000, 600_000, 700_000, 800_000,
 ];
 const ROOMS = [20_000, 30_000, 50_000, 100_000];
-
-/** The option of a model without a start of its own. */
-const SAME = "same";
 
 type Props = Pick<ThingSettingsProps<typeof CompactionKind, typeof SETTINGS_READ>, "held" | "readOnly" | "workspace">;
 
@@ -32,48 +28,48 @@ export function CompactionSettings({ held, readOnly, workspace }: Props) {
 	const action = useAction(held);
 	const offered = useSessionModels(workspace, "new");
 	const { t } = useMessages(messages);
-	const inWords = (startAt: number) => (startAt === PI_DEFAULT ? t("piDefault") : t("tokens", startAt));
-	const pick = (field: "startAt" | "room") =>
+	const listed = (tokens: number) => ({ value: tokens, label: t("tokens", tokens) });
+	const piDefault = { value: PI_DEFAULT, label: t("piDefault") };
+	const save = (field: "startAt" | "room") =>
 		edit === undefined
-			? {}
-			: { onPick: (tokens: number) => void action.run((ctx) => edit.configure({ [field]: tokens }, ctx)) };
+			? undefined
+			: async (tokens: number) =>
+					(await action.run((ctx) => edit.configure({ [field]: tokens }, ctx))).kind === "done";
 
 	/** One model's row; without its window (no provider offers it now) it can only be read or put back. */
 	const modelRow = (key: string, model: string, name: string, contextWindow?: number) => {
-		const own = limits.models.find((one) => one.model === model)?.startAt;
-		// A later start than Pi Roam's own has no effect, so none is offered; one picked before stays shown.
-		const starts = STARTS.filter((start) => contextWindow !== undefined && start < piStart(contextWindow));
-		const shown = [PI_DEFAULT, ...starts];
-		if (own !== undefined && !shown.includes(own)) shown.push(own);
+		// A start at or past Pi Roam's own has no effect, so none is offered.
+		const latest = contextWindow === undefined ? 0 : piStart(contextWindow) - 1;
+		const own = limits.models.find((one) => one.model === model)?.startAt ?? null;
+		const line = () => {
+			if (contextWindow === undefined) return t("notOffered");
+			return overrideFor({ model, contextWindow }, limits) === undefined
+				? t("piStartsAt", piStart(contextWindow), contextWindow)
+				: t("startsAt", startOf(model, limits));
+		};
 		return (
-			<PickRow
-				data={{ "data-compaction-model": model }}
-				description={contextWindow === undefined ? t("notOffered") : startLine({ model, contextWindow })}
+			<TokensRow<number | null>
+				description={line()}
 				key={key}
 				label={name}
+				name={model}
 				onPick={
 					edit === undefined
 						? undefined
-						: (value) =>
-								void action.run((ctx) =>
-									edit.setModel({ model, startAt: value === SAME ? null : Number(value) }, ctx),
-								)
+						: async (startAt) =>
+								(await action.run((ctx) => edit.setModel({ model, startAt }, ctx))).kind === "done"
 				}
 				options={[
-					{ value: SAME, label: t("sameAsAll") },
-					...shown.sort((a, b) => a - b).map((start) => ({ value: String(start), label: inWords(start) })),
+					{ value: null, label: t("sameAsAll") },
+					piDefault,
+					...STARTS.filter((start) => start <= latest).map(listed),
 				]}
 				pending={action.pending}
-				presentation="dropdown"
-				value={own === undefined ? SAME : String(own)}
+				range={latest < START_RANGE.min ? undefined : { min: START_RANGE.min, max: latest }}
+				value={own}
 			/>
 		);
 	};
-	/** Where the model really starts. */
-	const startLine = (sized: SizedModel) =>
-		overrideFor(sized, limits) === undefined
-			? t("piStartsAt", piStart(sized.contextWindow), sized.contextWindow)
-			: t("startsAt", startOf(sized.model, limits));
 
 	const providers = offered.kind === "ready" ? offered.rows.filter(({ models }) => models.length > 0) : [];
 	const known = new Set<string>(providers.flatMap(({ models }) => models.map(({ model }) => model)));
@@ -82,25 +78,25 @@ export function CompactionSettings({ held, readOnly, workspace }: Props) {
 		<>
 			<RowNote>{t("note")}</RowNote>
 			<RowList>
-				<LimitRow
-					data={{ "data-compaction-start": "" }}
+				<TokensRow
 					description={t("startAtLine")}
-					format={inWords}
 					label={t("startAt")}
+					name="start"
+					onPick={save("startAt")}
+					options={[piDefault, ...STARTS.map(listed)]}
 					pending={action.pending}
-					presets={[PI_DEFAULT, ...STARTS]}
+					range={START_RANGE}
 					value={limits.startAt}
-					{...pick("startAt")}
 				/>
-				<LimitRow
-					data={{ "data-compaction-room": "" }}
+				<TokensRow
 					description={t("roomLine")}
-					format={(tokens) => t("tokens", tokens)}
 					label={t("room")}
+					name="room"
+					onPick={save("room")}
+					options={ROOMS.map(listed)}
 					pending={action.pending}
-					presets={ROOMS}
+					range={ROOM_RANGE}
 					value={limits.room}
-					{...pick("room")}
 				/>
 			</RowList>
 			<ErrorLine text={action.error} />

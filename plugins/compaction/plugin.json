@@ -1,7 +1,7 @@
 {
 	"$schema": "https://pi.dev/schemas/pi-roam-plugin.schema.json",
 	"name": "kht6163.compaction",
-	"version": "0.2.0",
+	"version": "0.3.0",
 	"title": "Early compaction",
 	"description": "Compacts long conversations at a number of tokens you choose, for all models or model by model.",
 	"icon": "compress",
