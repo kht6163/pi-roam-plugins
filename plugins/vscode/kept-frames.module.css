@@ -1,0 +1,11 @@
+/* After the page in the document and with no layer of its own: over the page, under its menus and dialogs. */
+.box {
+	position: fixed;
+}
+
+.frame {
+	display: block;
+	inline-size: 100%;
+	block-size: 100%;
+	border: 0;
+}

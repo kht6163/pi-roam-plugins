@@ -1,6 +1,7 @@
 import { defineFacet, Translations } from "@earendil-works/pi-roam/v1";
-import { CodeIcon, PiSettings, plugin } from "@earendil-works/pi-roam/v1/web";
+import { CodeIcon, PiSettings, pageHold, plugin } from "@earendil-works/pi-roam/v1/web";
 import { SessionParts, sidePart } from "@earendil-works/pi-roam/v1/web/transcript";
+import { KeptFrames } from "./kept-frames.tsx";
 import { messages } from "./messages.ts";
 import { VsCodePane } from "./pane.tsx";
 import { vscodePlugin } from "./plugin.ts";
@@ -18,9 +19,8 @@ export default defineFacet((_host, self) => {
 			title: messages.message("title"),
 			icon: CodeIcon,
 			component: VsCodePane,
-			// Loading VS Code again takes seconds and loses where the person was.
-			keepMounted: true,
 		}),
 	]);
+	pageHold(self, KeptFrames);
 	self.contribute(Translations, messages.translations);
 });

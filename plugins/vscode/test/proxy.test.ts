@@ -25,7 +25,7 @@ it("gives the start page the phone's script under its nonce, and always asks in 
 	const text = await answer.text();
 	assert.equal(answer.status, 200);
 	assert.match(text, /^<script>0<\/script><meta id="[\w-]+"><script nonce="abc_-1">\(function phone\(/);
-	assert.match(text, /<script>en<\/script>$/);
+	assert.match(text, /<script>"en"<\/script>$/);
 	assert.equal(Number(answer.headers.get("content-length")), Buffer.byteLength(text));
 });
 

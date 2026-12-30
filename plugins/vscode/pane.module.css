@@ -23,9 +23,8 @@
 	white-space: nowrap;
 }
 
-.frame {
+/* Where VS Code is laid (kept-frames.tsx). */
+.slot {
 	flex: 1;
-	inline-size: 100%;
 	min-block-size: 0;
-	border: 0;
 }

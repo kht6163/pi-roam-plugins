@@ -16,8 +16,9 @@ import type { VsCode } from "./contract.ts";
 import { baseFor, linkTo } from "./links.ts";
 import { messages } from "./messages.ts";
 
-export const READ = ["on", "address", "status", "device"] as const;
-export type HeldEditor = Held<typeof VsCode, typeof READ>;
+/** What the link reads. */
+export const LINK_READ = ["address", "status"] as const;
+export type HeldLink = Held<typeof VsCode, typeof LINK_READ>;
 
 const LICENSE = "https://aka.ms/vscode-server-license";
 
@@ -34,7 +35,7 @@ export function License() {
 }
 
 /** Opens `folder`, or VS Code as it was left. */
-export function OpenLink({ held, folder }: { readonly held: HeldEditor; readonly folder?: string }) {
+export function OpenLink({ held, folder }: { readonly held: HeldLink; readonly folder?: string }) {
 	const { t } = useMessages(messages);
 	const { status, address } = held.data;
 	if (status.kind === "off") return <TurnOn held={held} />;
@@ -66,7 +67,7 @@ export function OpenLink({ held, folder }: { readonly held: HeldEditor; readonly
 	);
 }
 
-function TurnOn({ held }: { readonly held: HeldEditor }) {
+function TurnOn({ held }: { readonly held: HeldLink }) {
 	const { t } = useMessages(messages);
 	const action = useAction(held);
 	return (

@@ -4,12 +4,15 @@ import { Container, Link, Stack, Text } from "@earendil-works/elanor-react";
 import { ErrorLine, RowNote, useHeld, useMessages } from "@earendil-works/pi-roam/v1/web";
 import { useConversationLocation } from "@earendil-works/pi-roam/v1/web/sessions";
 import type { SidePartProps } from "@earendil-works/pi-roam/v1/web/transcript";
-import { useEffect, useState } from "react";
+import { useLayoutEffect, useRef, useSyncExternalStore } from "react";
 import { VsCode } from "./contract.ts";
+import { kept } from "./kept.ts";
 import { baseFor, framable, linkTo } from "./links.ts";
 import { messages } from "./messages.ts";
-import { OpenLink, READ } from "./open-link.tsx";
+import { LINK_READ, OpenLink } from "./open-link.tsx";
 import styles from "./pane.module.css";
+
+const READ = ["device", ...LINK_READ] as const;
 
 export function VsCodePane({ session, conversation }: SidePartProps<undefined>) {
 	const { t } = useMessages(messages);
@@ -41,9 +44,10 @@ export function VsCodePane({ session, conversation }: SidePartProps<undefined>) 
 	return <Container data-vscode-pane="">{said()}</Container>;
 }
 
+/** VS Code under a line with its folder and the way to a tab. */
 function Frame({ folder, href }: { readonly folder: string; readonly href: string }) {
 	const { t } = useMessages(messages);
-	const refused = useRefused(new URL(href).origin);
+	const refused = useSyncExternalStore(kept.subscribe, kept.state).refused.has(new URL(href).origin);
 	return (
 		<div className={styles.pane} data-vscode-pane="">
 			<div className={styles.line}>
@@ -57,27 +61,18 @@ function Frame({ folder, href }: { readonly folder: string; readonly href: strin
 					<ErrorLine text={t("reload")} />
 				</Container>
 			) : (
-				<iframe
-					allow="clipboard-read; clipboard-write; fullscreen"
-					className={styles.frame}
-					data-vscode-frame=""
-					src={href}
-					title={t("title")}
-				/>
+				<Slot href={href} />
 			)}
 		</div>
 	);
 }
 
-/** Whether this page's policy refused a frame of `origin`: it was loaded before the plugin or the address was there. */
-function useRefused(origin: string): boolean {
-	const [refused, setRefused] = useState<string>();
-	useEffect(() => {
-		const heard = (event: SecurityPolicyViolationEvent) => {
-			if (event.effectiveDirective === "frame-src" && event.blockedURI.startsWith(origin)) setRefused(origin);
-		};
-		document.addEventListener("securitypolicyviolation", heard);
-		return () => document.removeEventListener("securitypolicyviolation", heard);
-	}, [origin]);
-	return refused === origin;
+/** VS Code's place: `KeptFrames` draws it there. */
+function Slot({ href }: { readonly href: string }) {
+	const slot = useRef<HTMLDivElement>(null);
+	useLayoutEffect(() => (slot.current === null ? undefined : kept.show(href, slot.current)), [href]);
+	return (
+		// biome-ignore lint/a11y/noNoninteractiveTabindex: the way into VS Code by keyboard, which focuses its frame.
+		<div className={styles.slot} data-vscode-slot="" ref={slot} tabIndex={0} />
+	);
 }

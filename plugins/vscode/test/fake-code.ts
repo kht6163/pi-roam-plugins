@@ -22,7 +22,7 @@ const server = createServer((asked, answer) => {
 	if (url.pathname === "/args") return answer.end(JSON.stringify({ args: process.argv.slice(2), cookie: asked.headers.cookie }));
 	if (url.pathname !== "/") return answer.end("<script>1</script>");
 	answer.writeHead(200, { "content-type": "text/html", "content-security-policy": "script-src 'nonce-abc_-1', frame-ancestors 'self'", "x-frame-options": "SAMEORIGIN" });
-	answer.end('<script>0</script><meta id="vscode-workbench-web-configuration"><script>' + asked.headers["accept-language"] + "</script>");
+	answer.end('<script>0</script><meta id="vscode-workbench-web-configuration"><script>"' + asked.headers["accept-language"] + '"</script>');
 });
 server.on("upgrade", (asked, socket, head) => {
 	socket.write("HTTP/1.1 101 Switching Protocols\\r\\nupgrade: websocket\\r\\nconnection: upgrade\\r\\n\\r\\n" + asked.url + " " + head);

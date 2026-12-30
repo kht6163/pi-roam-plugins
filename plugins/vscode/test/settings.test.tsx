@@ -6,13 +6,13 @@ import { componentPage } from "@earendil-works/pi-roam/v1/testing/component";
 import { useHeld } from "@earendil-works/pi-roam/v1/web";
 import { waitFor } from "@testing-library/dom";
 import { VsCode } from "../contract.ts";
-import { OpenLink, READ } from "../open-link.tsx";
+import { LINK_READ, OpenLink } from "../open-link.tsx";
 import { VsCodeSettingRow } from "../settings.tsx";
 
 const link = () => document.querySelector<HTMLAnchorElement>("[data-vscode-open]");
 
 function Folder() {
-	const hold = useHeld(VsCode, {}, READ);
+	const hold = useHeld(VsCode, {}, LINK_READ);
 	return hold.kind === "ready" ? <OpenLink folder="/work/한글 a&b" held={hold.held} /> : null;
 }
 

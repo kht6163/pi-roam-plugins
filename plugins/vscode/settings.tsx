@@ -3,6 +3,7 @@ import { Button, Stack } from "@earendil-works/elanor-react";
 import {
 	CodeIcon,
 	ErrorLine,
+	type Held,
 	InputRow,
 	RowList,
 	RowNote,
@@ -17,7 +18,10 @@ import { useState } from "react";
 import { type Status, VsCode } from "./contract.ts";
 import { originOf } from "./links.ts";
 import { messages } from "./messages.ts";
-import { type HeldEditor, License, OpenLink, READ } from "./open-link.tsx";
+import { LINK_READ, License, OpenLink } from "./open-link.tsx";
+
+const READ = ["on", ...LINK_READ] as const;
+type HeldEditor = Held<typeof VsCode, typeof READ>;
 
 export function VsCodeSettingRow() {
 	const { t } = useMessages(messages);
