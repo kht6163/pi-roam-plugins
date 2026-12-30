@@ -69,6 +69,21 @@ const archive = (session: SessionId, archived = true) =>
 		const move = withTicks(await ctx.get(Workspace, { workspace: place }), "move")!;
 		await move.archiveWorkspace({ workspace: session, archived }, ctx);
 	});
+const remove = (workspace: WorkspaceId, from: WorkspaceId = place) =>
+	asOwner(async (ctx) => {
+		const move = withTicks(await ctx.get(Workspace, { workspace: from }), "move")!;
+		await move.removeWorkspace({ workspace }, ctx);
+	});
+const losing = (workspace: WorkspaceId) =>
+	asOwner(async (ctx) => (await ctx.get(Worktrees, {})).losing({ workspace }, ctx));
+/** Once the sessions with a worktree are `left`: a deleted one's goes after the call. */
+const leaves = (left: readonly SessionId[]) =>
+	asOwner(async (ctx) => {
+		const { sessions } = await ctx.get(Worktrees, {});
+		await until(sessions, (now) => now.length === left.length, within("the worktrees to go", ctx));
+		assert.deepEqual([...sessions.value].toSorted(), left.toSorted());
+	});
+const kept = () => git(root, "for-each-ref", "--format=%(refname)", "refs/pi-worktrees").split("\n").filter(Boolean);
 const worktrees = () => git(root, "worktree", "list").split("\n").length - 1;
 
 it("starts each session in a worktree of its own, ready to run, and leaves the project's folder alone", async () => {
@@ -158,6 +173,44 @@ it("deletes the worktrees of archived sessions at the next start, but for those 
 	const next = await start();
 	assert.deepEqual([existsSync(idleFolder), existsSync(busyFolder)], [false, true]);
 	assert.deepEqual((await sessions()).toSorted(), [busy, live, next].toSorted());
+});
+
+it("deletes the worktree of a deleted session at once, archived or not, keeping work that is nowhere else", async () => {
+	const [idle, busy, archived, live] = [await start(), await start(), await start(), await start()];
+	const folders = await Promise.all([idle, busy, archived].map(async (each) => join(await folderOf(each), "..")));
+	write(join(folders[1]!, "half.txt"), "half");
+	assert.deepEqual(await losing(idle), []);
+	assert.deepEqual(
+		(await losing(busy)).map(({ changed, commits }) => [changed, commits]),
+		[[["half.txt"], 0]],
+	);
+	await archive(archived);
+	await remove(idle);
+	await remove(archived);
+	await leaves([busy, live]);
+	assert.deepEqual(kept(), []);
+	await remove(busy);
+	await leaves([live]);
+	assert.deepEqual(folders.map(existsSync), [false, false, false]);
+	assert.equal(worktrees(), 1);
+	assert.equal(git(root, "show", `${kept()[0]}:half.txt`), "half");
+});
+
+it("deletes the worktrees of a deleted project's sessions", async () => {
+	const [idle, busy] = [await start(), await start()];
+	commit(join(await folderOf(busy), ".."), "work.txt", "1");
+	const other = await project("Other", root);
+	assert.deepEqual(await losing(other), []);
+	assert.deepEqual(
+		(await losing(place)).map(({ changed, commits }) => [changed, commits]),
+		[[[], 1]],
+	);
+	const elsewhere = await start(other);
+	assert.notEqual(idle, elsewhere);
+	await remove(place, PI_WORKSPACE);
+	await leaves([elsewhere]);
+	assert.equal(worktrees(), 1);
+	assert.equal(git(root, "show", `${kept()[0]}:work.txt`), "1");
 });
 
 it("starts nothing where it can't, and for owners alone", async () => {

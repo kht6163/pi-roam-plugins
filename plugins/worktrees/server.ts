@@ -8,12 +8,14 @@ import {
 	invalid,
 	method,
 	obj,
+	PI_WORKSPACE,
 	type PiRoamPrincipal,
 	reportError,
 	SessionId,
 	type Static,
 	sessionOf,
 	str,
+	until,
 	Workspace,
 	WorkspaceId,
 	withTicks,
@@ -21,9 +23,9 @@ import {
 import { MachineId } from "@earendil-works/pi-roam/v1/environments";
 import { admitOwner, makeWorkspace, ServerRuntime, Things, workspaceServer } from "@earendil-works/pi-roam/v1/server";
 import { MachineConnections, type MachineKeep, reachMachine } from "@earendil-works/pi-roam/v1/server/environments";
-import { nearestDefaults } from "@earendil-works/pi-roam/v1/server/sessions";
+import { nearestDefaults, SessionRemoved } from "@earendil-works/pi-roam/v1/server/sessions";
 import { SessionWorkspace } from "@earendil-works/pi-roam/v1/sessions";
-import { StartKind, Worktrees } from "./contract.ts";
+import { StartKind, type State, Worktrees } from "./contract.ts";
 import {
 	addWorktree,
 	hasCommit,
@@ -53,7 +55,12 @@ const Kept = worktrees.document("sessions", {
 const Store = worktrees.local("store", {
 	version: 1,
 	params: {},
-	members: { entries: arr(Entry), put: method(Entry), drop: method(obj({ session: SessionId })) },
+	members: {
+		entries: arr(Entry),
+		put: method(Entry),
+		drop: method(obj({ session: SessionId })),
+		removed: method(obj({ session: SessionId })),
+	},
 });
 
 type Root = Ctx<PiRoamPrincipal>;
@@ -87,13 +94,21 @@ async function shellAt(keep: MachineKeep, place: WorkspaceId, machine: MachineId
 	};
 }
 
+/** Whether `place` is `above`, or below it. */
+async function isIn(place: WorkspaceId, above: WorkspaceId, root: Root): Promise<boolean> {
+	if (place === above) return true;
+	const { info } = await root.get(Workspace, { workspace: place });
+	const { parent } = await until(info, () => true, root);
+	return parent !== null && isIn(parent, above, root);
+}
+
 const two = (n: number) => String(n).padStart(2, "0");
 
 /** `pi/1230-174205`: when it was made, to the second: a session restored later never finds another's worktree in its folder. */
 const branchNow = (now = new Date()) =>
 	`${PREFIX}${two(now.getMonth() + 1)}${two(now.getDate())}-${[now.getHours(), now.getMinutes(), now.getSeconds()].map(two).join("")}`;
 
-export default defineFacet((host) => {
+export default defineFacet((host, self) => {
 	/** One change of worktrees at a time. */
 	let last: Promise<unknown> = Promise.resolve();
 	const inTurn = <T>(work: () => Promise<T>): Promise<T> => {
@@ -108,8 +123,18 @@ export default defineFacet((host) => {
 		},
 	});
 
+	// A session deleted for good, wherever that was: its worktree goes with it. A throw would hold up its deletion.
+	self.contribute(SessionRemoved, async (session, ctx) => {
+		try {
+			await (await ctx.get(Store, {})).removed({ session }, ctx);
+		} catch (error) {
+			reportError("kht6163.worktrees: deleting the worktree of a deleted session", error, BACKGROUND_CONTEXT);
+		}
+	});
+
 	host.serve(Store, (_params, self) => {
 		const kept = self.document(Kept);
+		const connections = self.registry(MachineConnections);
 		return {
 			entries: self.derive([kept], ([{ entries }]) => entries),
 			put: async (entry, ctx) => {
@@ -124,6 +149,22 @@ export default defineFacet((host) => {
 				}, ctx);
 				return null;
 			},
+			removed: ({ session }, ctx) =>
+				inTurn(async () => {
+					const entry = kept.value.entries.find((each) => each.session === session);
+					if (entry === undefined) return null;
+					// Its project may be gone with it.
+					const shell = await shellAt(connections.value, entry.place, entry.machine, ctx).catch(async () => {
+						const { info } = await ctx.get(Workspace, { workspace: PI_WORKSPACE });
+						const { workspace } = await until(info, () => true, ctx);
+						return shellAt(connections.value, workspace, entry.machine, ctx);
+					});
+					await removeWorktree(shell, entry);
+					await kept.change((all) => {
+						all.entries = all.entries.filter((each) => each.session !== session);
+					}, ctx);
+					return null;
+				}),
 		};
 	});
 
@@ -148,15 +189,15 @@ export default defineFacet((host) => {
 					return work(await shellAt(connections.value, entry.place, entry.machine, root), entry, root);
 				});
 
-			/** Deletes the worktrees of archived and removed sessions of a repository that have no work of their own. */
+			/** Deletes the worktrees of a repository's removed sessions, and of archived ones without work of their own. */
 			const sweep = async (shell: Shell, machine: MachineId, repository: string, root: Root) => {
 				const here = store.entries.value.filter((entry) => entry.machine === machine && entry.root === repository);
 				if (here.length === 0) return;
 				const things = await root.get(Things, {});
 				const known = await things.archivedOf({ workspaces: here.map(({ session }) => session) }, root);
 				for (const entry of here) {
-					const isLive = known.some(({ workspace, archived }) => workspace === entry.session && !archived);
-					if (isLive || hasOwnWork(await stateOf(shell, entry))) continue;
+					const session = known.find(({ workspace }) => workspace === entry.session);
+					if (session !== undefined && (!session.archived || hasOwnWork(await stateOf(shell, entry)))) continue;
 					await removeWorktree(shell, entry);
 					await store.drop({ session: entry.session }, root);
 				}
@@ -209,6 +250,31 @@ export default defineFacet((host) => {
 					}),
 				look: ({ session }, context) => at(session, context, (shell, entry) => stateOf(shell, entry)),
 				merge: ({ session }, context) => at(session, context, (shell, entry) => merge(shell, entry)),
+				losing: ({ workspace }, context) =>
+					asServer(context, async (root) => {
+						const all: State[] = [];
+						for (const entry of store.entries.value) {
+							if (entry.session !== workspace && !(await isIn(entry.place, workspace, root))) continue;
+							const state = await stateOf(
+								await shellAt(connections.value, entry.place, entry.machine, root),
+								entry,
+							);
+							if (hasOwnWork(state)) all.push(state);
+						}
+						return all;
+					}),
+				// Not in turn: its worktree goes in a turn of its own (`SessionRemoved`).
+				remove: ({ session }, context) =>
+					runtime.value.host.root(async (root) => {
+						const entry = store.entries.value.find((each) => each.session === session);
+						if (entry === undefined) throw refused("notHere");
+						const { info } = await root.get(Workspace, { workspace: session });
+						const place = (await until(info, () => true, root)).parent ?? entry.place;
+						const above = withTicks(await root.get(Workspace, { workspace: place }), "move");
+						if (above === undefined) throw refused("notHere");
+						await above.removeWorkspace({ workspace: session }, root);
+						return { place };
+					}, context),
 				close: ({ session, discard }, context) =>
 					at(session, context, async (shell, entry, root) => {
 						if (!discard && hasOwnWork(await stateOf(shell, entry))) return { kind: "unmerged" };

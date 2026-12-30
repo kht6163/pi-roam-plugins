@@ -5,6 +5,7 @@ import { CallSplitIcon, MakeElsewhere, pageHold, Recommended, workspacePage } fr
 import { CodingRailSections } from "@earendil-works/pi-roam/v1/web/coding";
 import { composerPart } from "@earendil-works/pi-roam/v1/web/transcript";
 import { StartKind } from "./contract.ts";
+import { DeleteWarning } from "./delete.tsx";
 import { messages } from "./messages.ts";
 import { worktrees } from "./plugin.ts";
 import { AskedStart, ask, StartSection } from "./start.tsx";
@@ -20,6 +21,7 @@ export default defineFacet((_host, self) => {
 	self.contribute(Recommended, [{ place: Project, kinds: [SessionWorkspace, StartKind] }]);
 	self.contribute(MakeElsewhere, [{ kind: StartKind.name, open: ask }]);
 	pageHold(self, AskedStart);
+	pageHold(self, DeleteWarning);
 	composerPart(self, { slot: "footer", part: worktrees.id("worktree"), component: WorktreeButton });
 	self.contribute(Translations, messages.translations);
 });

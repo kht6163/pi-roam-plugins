@@ -1,7 +1,7 @@
 {
 	"$schema": "https://pi.dev/schemas/pi-roam-plugin.schema.json",
 	"name": "kht6163.worktrees",
-	"version": "0.2.0",
+	"version": "0.3.0",
 	"title": "Worktree sessions",
 	"description": "A button that starts a session in a git worktree of its own, so sessions at work in one project don't touch each other's files, and merges it back.",
 	"icon": "call_split",

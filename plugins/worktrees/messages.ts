@@ -34,6 +34,14 @@ export const messages = worktrees.messages({
 		failed: (said: string) => `Nothing was merged. git says: ${said}`,
 		close: "Archive session and delete worktree",
 		closeAnyway: "Delete it with the work that isn't merged",
+		losing: "This has unfinished work",
+		losingChanged: (files: string) => `Not committed: ${files}`,
+		losingCommits: (count: number) =>
+			count === 1 ? "1 commit that isn't merged" : `${count} commits that aren't merged`,
+		losingIn: (branch: string, what: string) => `${branch}: ${what}`,
+		losingKept: "Deleting takes the worktree's folder away. git keeps the work under refs/pi-worktrees.",
+		notLooked: "Its worktree couldn't be looked at, so there may be work that isn't committed.",
+		deleteAnyway: "Delete anyway",
 		unmerged: "This has work that isn't merged. If you delete it, git keeps the work under refs/pi-worktrees.",
 	},
 	ko: {
@@ -71,6 +79,13 @@ export const messages = worktrees.messages({
 		failed: (said: string) => `합치지 않았습니다. git 메시지: ${said}`,
 		close: "세션을 보관하고 워크트리 삭제",
 		closeAnyway: "합치지 않은 작업이 있어도 삭제",
+		losing: "끝나지 않은 작업이 있습니다",
+		losingChanged: (files: string) => `커밋하지 않은 변경: ${files}`,
+		losingCommits: (count: number) => `합치지 않은 커밋 ${count}개`,
+		losingIn: (branch: string, what: string) => `${branch}: ${what}`,
+		losingKept: "삭제하면 워크트리 폴더가 없어집니다. 작업은 git의 refs/pi-worktrees 아래에 남습니다.",
+		notLooked: "워크트리를 확인하지 못했습니다. 커밋하지 않은 작업이 있을 수 있습니다.",
+		deleteAnyway: "그래도 삭제",
 		unmerged: "합치지 않은 작업이 있습니다. 삭제하면 그 작업은 git의 refs/pi-worktrees 아래에 남습니다.",
 	},
 });

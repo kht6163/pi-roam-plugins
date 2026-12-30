@@ -34,6 +34,15 @@ export function WorktreeButton({ where: { session } }: Pick<ComposerButtonProps,
 /** How many files are named. */
 const NAMED = 5;
 
+/** Files in words: the first few, and how many more. */
+export function useNamed(): (files: readonly string[]) => string {
+	const { t } = useMessages(messages);
+	return (files) => {
+		const first = files.slice(0, NAMED).join(", ");
+		return files.length > NAMED ? t("more", first, files.length - NAMED) : first;
+	};
+}
+
 function Worktree({ session, plain }: { readonly session: SessionId; readonly plain: PlainAccess<typeof Worktrees> }) {
 	const { t } = useMessages(messages);
 	const links = useLinks();
@@ -69,10 +78,7 @@ function Worktree({ session, plain }: { readonly session: SessionId; readonly pl
 		setOpen(false);
 		links.replace({ kind: "workspace", workspace: went.value.place });
 	};
-	const named = (files: readonly string[]) => {
-		const first = files.slice(0, NAMED).join(", ");
-		return files.length > NAMED ? t("more", first, files.length - NAMED) : first;
-	};
+	const named = useNamed();
 	const notes = (now: State): readonly string[] => {
 		if (now.gone) return [t("gone")];
 		if (now.branch === "" || now.into === "") return [t("detached")];

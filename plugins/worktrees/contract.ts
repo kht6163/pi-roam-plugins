@@ -74,6 +74,10 @@ export const Worktrees = worktrees.remote("sessions", {
 		start: method(obj({ place: WorkspaceId, name: str({ min: 1, max: 200 }) }), obj({ session: SessionId })),
 		look: method(obj({ session: SessionId }), State),
 		merge: method(obj({ session: SessionId }), Merged),
+		/** The sessions with work that is nowhere else, among those that go when `workspace`, one or a place, is deleted. */
+		losing: method(obj({ workspace: WorkspaceId }), arr(State)),
+		/** Deletes the session for good, and so its worktree; answers the place it was in. */
+		remove: method(obj({ session: SessionId }), obj({ place: WorkspaceId })),
 		/** Archives the session and deletes its worktree and branch. */
 		close: method(obj({ session: SessionId, discard: bool() }), Closed),
 	},
