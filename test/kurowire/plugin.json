@@ -1,0 +1,7 @@
+{
+	"$schema": "https://pi.dev/schemas/pi-roam-plugin.schema.json",
+	"name": "pasevin.kurowire",
+	"version": "0.0.0",
+	"title": "Test Kurowire",
+	"description": "A stand-in for Kurowire's grid, for this repository's tests."
+}

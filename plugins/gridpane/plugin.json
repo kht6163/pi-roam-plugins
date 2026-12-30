@@ -1,0 +1,8 @@
+{
+	"$schema": "https://pi.dev/schemas/pi-roam-plugin.schema.json",
+	"name": "kht6163.gridpane",
+	"version": "0.1.0",
+	"title": "Grid pane",
+	"description": "Opens a project's Kurowire grid beside a conversation, so the chat, files, terminals and other views stay in reach. Needs the Kurowire plugin.",
+	"icon": "view_column_2"
+}
