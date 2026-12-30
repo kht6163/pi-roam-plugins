@@ -1,0 +1,252 @@
+// The servers typed in, on a real Pi with its own MCP plugin and a session whose agent calls their tools.
+import assert from "node:assert/strict";
+import { mkdir, mkdtemp, readdir, readFile, realpath, rm, stat, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterEach, beforeEach, it } from "node:test";
+import { fileURLToPath } from "node:url";
+import {
+	type Ctx,
+	BACKGROUND_CONTEXT as context,
+	type KindName,
+	PI_WORKSPACE,
+	type PiRoamPrincipal,
+	until,
+	Workspace,
+	type WorkspaceId,
+	withTicks,
+} from "@earendil-works/pi-roam/v1";
+import { ThisDevice } from "@earendil-works/pi-roam/v1/environments";
+import { type McpServerId, McpServerKind } from "@earendil-works/pi-roam/v1/mcp";
+import { OneThing } from "@earendil-works/pi-roam/v1/server";
+import {
+	owner,
+	person,
+	refused,
+	TEST_MODEL_PROVIDER,
+	type TestHarness,
+	type TestServer,
+	testHarness,
+	testServer,
+	within,
+} from "@earendil-works/pi-roam/v1/testing";
+import { fauxAssistantMessage, fauxToolCall } from "@earendil-works/pi-roam/v1/worker";
+import { type Draft, type Entry, McpManager } from "../contract.ts";
+import { httpServer } from "./http.ts";
+
+const ROOT = fileURLToPath(new URL("../", import.meta.url));
+const PI = ["mcp", "environments"].map((name) =>
+	join(ROOT, "../../node_modules/@earendil-works/pi-roam/plugins", name),
+);
+const STAND_IN = join(ROOT, "test/stand-in.mjs");
+
+let folder: string;
+let heard: string;
+let t: TestServer;
+let place: WorkspaceId;
+const harnesses: TestHarness[] = [];
+
+const asOwner = async <T>(work: (ctx: Ctx<PiRoamPrincipal>) => Promise<T>): Promise<T> =>
+	t.host.root(work, context, { principal: await owner(t, context) });
+
+beforeEach(async () => {
+	folder = await realpath(await mkdtemp(join(tmpdir(), "mcp-")));
+	heard = join(folder, "heard");
+	await writeFile(heard, "");
+	t = await testServer(
+		{ shipped: PI, plugins: [ROOT, TEST_MODEL_PROVIDER], bases: "installed", leaveOut: ["mcp", "environments"] },
+		context,
+	);
+	const { workspace } = await asOwner(async (ctx) => {
+		const { info } = await ctx.get(Workspace, { workspace: PI_WORKSPACE });
+		return until(info, () => true, within("Pi", ctx));
+	});
+	place = workspace;
+});
+afterEach(async () => {
+	for (const h of harnesses.splice(0)) await h.close(context);
+	await t?.close(context);
+	await rm(folder, { recursive: true, force: true });
+});
+
+const save = (draft: Partial<Draft>) =>
+	asOwner(async (ctx) =>
+		(await ctx.get(McpManager, {})).save(
+			{
+				name: "tool",
+				transport: { kind: "program", words: [process.execPath, STAND_IN, "a b"], folder },
+				secrets: [
+					{ name: "HEARD", value: heard },
+					{ name: "SECRET", value: "it's one" },
+				],
+				perSession: false,
+				place,
+				...draft,
+			},
+			ctx,
+		),
+	);
+const servers = () =>
+	asOwner(async (ctx) => [...(await until((await ctx.get(McpManager, {})).servers, () => true, ctx))] as Entry[]);
+const remove = (id: string) => asOwner(async (ctx) => (await ctx.get(McpManager, {})).remove({ id }, ctx));
+
+/** The tools of `entry` in Pi Roam, once it connected. */
+const toolsOf = (entry: Entry) =>
+	asOwner(async (ctx) => {
+		const thing = entry.thing as McpServerId;
+		const server = await ctx.get(McpServerKind.contract, { workspace: entry.place, thing });
+		const soon = within("the server to connect", ctx);
+		await until(server.status!, ({ kind }) => kind === "connected", soon);
+		return (await until(server.tools!, (tools) => tools.length > 0, soon)).map(({ name }) => name);
+	});
+
+async function session(): Promise<TestHarness> {
+	const machine = await t.host.root(async (ctx) => {
+		const { thing } = await ctx.get(OneThing, { kind: ThisDevice.name as KindName });
+		return until(thing, (id) => id !== "", within("this device", ctx));
+	}, context);
+	const h = await testHarness(t, { plugins: PI, location: { machine, folder } as never }, context);
+	harnesses.push(h);
+	return h;
+}
+
+/** What tool `who` of server `name` answers the agent of `h`, once it is what `until` wants. */
+async function who(h: TestHarness, name: string, wanted = /^\d+ /): Promise<string> {
+	let text = "";
+	for (let tries = 0; tries < 20 && !wanted.test(text); tries++) {
+		h.respond([
+			fauxAssistantMessage(
+				[fauxToolCall("codemode", { code: `return (await tools.mcp__${name}__who({})).content[0].text;` })],
+				{
+					stopReason: "toolUse",
+				},
+			),
+			fauxAssistantMessage("Done."),
+		]);
+		await h.ask("Who?", context);
+		text = h.results().at(-1)?.text.split("Output:\n").at(-1) ?? "";
+		if (!wanted.test(text)) await new Promise((resolve) => setTimeout(resolve, 200));
+	}
+	assert.match(text, wanted);
+	return text;
+}
+
+const under = async (path: string): Promise<string> => {
+	const names = await readdir(path, { recursive: true, withFileTypes: true });
+	const files = names.filter((each) => each.isFile()).map((each) => join(each.parentPath, each.name));
+	return (await Promise.all(files.map((file) => readFile(file, "latin1")))).join("\n");
+};
+
+it("gives every session the tools of one program, which gets its variables, words and folder", async () => {
+	assert.equal(await save({}), "saved");
+	const [entry] = await servers();
+	assert.deepEqual(entry!.secrets, ["HEARD", "SECRET"]);
+	assert.deepEqual(await toolsOf(entry!), ["who"]);
+	const [one, two] = [await who(await session(), "tool"), await who(await session(), "tool")];
+	assert.match(one, /it's one$/);
+	assert.equal(one, two);
+	assert.ok((await readFile(heard, "utf8")).includes(`it's one ${folder} a b\n`));
+
+	// The secret is in the user's own files alone, which nobody else can read.
+	assert.ok(!(await under(t.dataDir)).includes("it's one"));
+	const own = join(t.home, ".config/kht6163-mcp");
+	assert.equal((await stat(own)).mode & 0o777, 0o700);
+	for (const name of await readdir(own)) assert.equal((await stat(join(own, name))).mode & 0o777, 0o600, name);
+});
+
+it("keeps what isn't typed anew, and starts the program with what is", async () => {
+	await save({});
+	const h = await session();
+	await who(h, "tool", /it's one$/);
+	const [{ id, thing }] = (await servers()) as [Entry];
+	assert.equal(await save({ id, secrets: [{ name: "HEARD" }, { name: "SECRET", value: "two" }] }), "saved");
+	assert.equal((await servers())[0]!.thing, thing);
+	await who(h, "tool", /two$/);
+
+	assert.equal(await save({ id, secrets: [{ name: "HEARD" }, { name: "OTHER" }] }), "badSecret");
+	assert.equal(await save({ id, secrets: [{ name: "HEARD" }, { name: "A B", value: "x" }] }), "badSecret");
+	assert.equal(await save({}), "nameTaken");
+	assert.equal((await servers()).length, 1);
+
+	assert.equal(await save({ id, name: "renamed", secrets: [{ name: "HEARD" }, { name: "SECRET" }] }), "saved");
+	assert.equal((await servers())[0]!.thing, thing);
+	await who(h, "renamed", /two$/);
+	await remove(id);
+	assert.deepEqual(await servers(), []);
+	assert.deepEqual(await readdir(join(t.home, ".config/kht6163-mcp")), ["bridge.mjs"]);
+});
+
+it("runs one for each session through the machine's mcp.json, and leaves the rest of it alone", async (test) => {
+	// The session's tools take `~` from here, not from the server's own setting of it.
+	const { HOME } = process.env;
+	process.env.HOME = t.home;
+	test.after(() => {
+		process.env.HOME = HOME;
+	});
+	const file = join(t.home, ".config/pi/mcp.json");
+	await mkdir(join(t.home, ".config/pi"), { recursive: true });
+	const others = { mcpServers: { mine: { command: "/usr/bin/true", enabled: false } } };
+	await writeFile(file, JSON.stringify(others));
+	assert.equal(await save({ name: "mine", perSession: true }), "nameTaken");
+	assert.equal(await save({ perSession: true }), "saved");
+	const [entry] = await servers();
+	assert.equal(entry!.thing, null);
+	assert.ok(!(await readFile(file, "utf8")).includes("it's one"));
+	const [one, two] = [await who(await session(), "tool"), await who(await session(), "tool")];
+	assert.notEqual(one, two);
+
+	// Shared from now on: it leaves the file.
+	const secrets = [{ name: "HEARD" }, { name: "SECRET" }];
+	assert.equal(await save({ id: entry!.id, secrets }), "saved");
+	assert.deepEqual(JSON.parse(await readFile(file, "utf8")), others);
+	assert.deepEqual(await toolsOf((await servers())[0]!), ["who"]);
+
+	await writeFile(file, "{ broken");
+	assert.equal(await save({ id: entry!.id, secrets, perSession: true }), "badFile");
+	assert.equal(await readFile(file, "utf8"), "{ broken");
+});
+
+it("reaches an address with a key through the bridge, and one without as Pi Roam does", async () => {
+	const http = await httpServer("right");
+	try {
+		const transport = { kind: "address", url: `${http.origin}/mcp` } as const;
+		assert.equal(await save({ name: "web", transport, secrets: [{ name: "X-Key", value: "right" }] }), "saved");
+		assert.deepEqual(await toolsOf((await servers())[0]!), ["ask"]);
+		assert.equal(await save({ name: "plain", transport, secrets: [] }), "saved");
+		const plain = (await servers()).find(({ name }) => name === "plain")!;
+		const kept = await asOwner(async (ctx) => {
+			const server = await ctx.get(McpServerKind.contract, { workspace: place, thing: plain.thing as McpServerId });
+			return until(server.transport!, () => true, ctx);
+		});
+		assert.equal(kept?.kind, "http");
+	} finally {
+		http.close();
+	}
+});
+
+it("lets go of a server that was removed in Pi Roam", async () => {
+	for (const name of ["one", "two"]) await save({ name });
+	const [one, two] = (await servers()) as [Entry, Entry];
+	await asOwner(async (ctx) => {
+		const { removeThing } = withTicks(await ctx.get(Workspace, { workspace: place }), "move")!;
+		for (const { thing } of [one, two]) await removeThing({ thing: thing! }, ctx);
+	});
+	await remove(one.id);
+	assert.deepEqual(
+		(await servers()).map(({ name }) => name),
+		["two"],
+	);
+	// Saved again, it is back.
+	assert.equal(await save({ id: two.id, name: "two", secrets: [{ name: "HEARD" }, { name: "SECRET" }] }), "saved");
+	assert.deepEqual(await toolsOf((await servers())[0]!), ["who"]);
+});
+
+it("serves owners alone", async () => {
+	const editor = await person(t, { name: "Anna", in: [place] }, context);
+	await refused(
+		t.host.root(async (ctx) => (await ctx.get(McpManager, {})).remove({ id: "x" }, ctx), context, {
+			principal: editor,
+		}),
+		"forbidden",
+	);
+});
