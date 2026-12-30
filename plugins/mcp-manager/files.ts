@@ -4,6 +4,7 @@
 import { randomUUID } from "node:crypto";
 import { chmod, mkdir, readFile, realpath, rename, rm, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
+import type { McpOAuthServerStore, McpOAuthState } from "@earendil-works/pi-roam/v1/server";
 import type { Entry, Transport } from "./contract.ts";
 
 export type Secrets = Readonly<Record<string, string>>;
@@ -63,6 +64,17 @@ async function read(file: string): Promise<string | undefined> {
 	}
 }
 
+/** The last work on each sign-in: a refresh token is good for one refresh, so they take turns. */
+const turns = new Map<string, Promise<unknown>>();
+function inTurn<T>(file: string, work: () => Promise<T>): Promise<T> {
+	const run = (turns.get(file) ?? Promise.resolve()).then(work);
+	turns.set(
+		file,
+		run.catch(() => {}),
+	);
+	return run;
+}
+
 type McpJson = { mcpServers?: Record<string, { args?: unknown }> };
 
 /** The files of the user whose home is `home`. */
@@ -70,6 +82,7 @@ export function filesIn(home: string) {
 	const folder = join(home, ".config/kht6163-mcp");
 	const scriptOf = (id: string) => join(folder, `${id}.sh`);
 	const secretsOf = (id: string) => join(folder, `${id}.json`);
+	const signInFile = (id: string) => join(folder, `${id}.oauth.json`);
 	const bridge = join(folder, "bridge.mjs");
 	const machineFile = join(home, ".config/pi/mcp.json");
 	/** The program Pi Roam starts for server `id`. */
@@ -104,7 +117,24 @@ export function filesIn(home: string) {
 		async forget(id: string): Promise<void> {
 			await rm(scriptOf(id), { force: true });
 			await rm(secretsOf(id), { force: true });
+			await this.keepSignIn(id, undefined);
 		},
+
+		/** Keeps `state` as server `id`'s sign-in, or none. */
+		keepSignIn: (id: string, state: McpOAuthState | undefined): Promise<void> =>
+			inTurn(signInFile(id), () =>
+				state === undefined ? rm(signInFile(id), { force: true }) : write(signInFile(id), JSON.stringify(state)),
+			),
+
+		/** The sign-in of server `id`, for what sends and refreshes it; none that was for another address than `url`. */
+		signInOf: (id: string, url: string): McpOAuthServerStore => ({
+			load: async () => {
+				const state = JSON.parse((await read(signInFile(id))) ?? "null") as McpOAuthState | null;
+				return state?.serverUrl === new URL(url).href ? state : undefined;
+			},
+			save: (state) => write(signInFile(id), JSON.stringify(state)),
+			withRefreshLock: (work) => inTurn(signInFile(id), work),
+		}),
 
 		/** Whether the machine's mcp.json can take server `id` as `name`. */
 		async machineTakes(id: string, name: string): Promise<"yes" | "nameTaken" | "badFile"> {

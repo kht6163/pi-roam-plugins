@@ -78,6 +78,23 @@ it("adds a program with a secret, shows its tools, keeps the secret and deletes 
 	await press("Delete");
 	await press("Press again to delete it");
 	await screen.findByText("No server yet.");
+
+	// One with a name of its own for Pi has its sign-in here.
+	await press("Paste an mcp.json");
+	const named = { type: "http", url: "http://127.0.0.1:1/mcp", oauth: { clientName: "An App" } };
+	fireEvent.change(await waitFor(() => one<HTMLTextAreaElement>("textarea")!), {
+		target: { value: JSON.stringify({ mcpServers: { named } }) },
+	});
+	await press("Add 1");
+	await press("named");
+	await waitFor(() => assert.match(one("[data-mcp-sign-in]")?.textContent ?? "", /Sign in/));
+	await press("Edit");
+	await waitFor(() => assert.equal(input("data-mcp-client-name").value, "An App"));
+	await fill("data-mcp-secret-name", "X-Key");
+	await user.click(button("data-mcp-secret-add"));
+	await fill("data-mcp-secret=X-Key", "x");
+	await user.click(button("data-mcp-form-save"));
+	await screen.findByText(/not both/);
 });
 
 it("shows nothing to who is no owner", async () => {

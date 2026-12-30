@@ -12,14 +12,19 @@ import {
 	type PiRoamPrincipal,
 	reportError,
 	str,
+	until,
 	untilAborted,
 	Workspace,
 	withTicks,
 } from "@earendil-works/pi-roam/v1";
+import type { FlowName } from "@earendil-works/pi-roam/v1/auth";
 import { type McpServerId, McpServerKind } from "@earendil-works/pi-roam/v1/mcp";
-import { admitOwner, ServerRuntime, Things } from "@earendil-works/pi-roam/v1/server";
-import { type Draft, Entry, McpManager, type Saved } from "./contract.ts";
+import { admitOwner, makeThing, ServerRuntime, Things } from "@earendil-works/pi-roam/v1/server";
+import { CredentialFlows, CredentialSignIns } from "@earendil-works/pi-roam/v1/server/auth";
+import { type McpSignInSource, McpSignInSources } from "@earendil-works/pi-roam/v1/server/mcp";
+import { type Draft, Entry, FLOW, McpManager, namedOf, type Saved } from "./contract.ts";
 import { type Files, filesIn, type Secrets } from "./files.ts";
+import { type Credential, signInFlow, source, sourceOf } from "./oauth.ts";
 import { mcpManager } from "./plugin.ts";
 
 const Kept = mcpManager.document("servers", {
@@ -108,6 +113,7 @@ export default defineFacet((host) => {
 		(_params, principal, _admitted, self) => {
 			const store = self.get(Store, {});
 			const things = self.get(Things, {});
+			const sources = self.registry(McpSignInSources);
 			const runtime = self.registry(ServerRuntime);
 			const files = filesIn(runtime.value.home);
 			const asPerson =
@@ -123,6 +129,27 @@ export default defineFacet((host) => {
 				if (thing !== null && (await isThere(entry, context))) await things.remove({ thing }, context);
 			};
 
+			/** Has Pi Roam make the server of `entry`, which is signed in through its source: only a plugin may. */
+			const madeNamed = async ({ id, name, place, transport }: Entry, context: Context) => {
+				const { url } = namedOf(transport)!;
+				await until(sources, (all) => all.get(sourceOf(id))?.url() === url, context);
+				const input = { transport: { kind: "http" as const, url }, source: sourceOf(id) };
+				const by = { kind: "plugin", plugin: mcpManager.name } as const;
+				return (await makeThing(things, McpServerKind, { workspace: place, name, input, by }, context)).thing;
+			};
+			/** The entry `id` with a `clientName`, which Pi Roam has a server of. */
+			const namedEntry = (id: string) => {
+				const entry = store.servers.value.find((each) => each.id === id);
+				const named = entry === undefined ? undefined : namedOf(entry.transport);
+				if (entry === undefined || named === undefined || entry.thing === null)
+					throw new Error("kht6163.mcp: no such server to sign in at");
+				return { entry, named, thing: entry.thing };
+			};
+			const signInsOf = (ctx: Ctx<PiRoamPrincipal>) => {
+				if (principal.kind !== "person") throw new Error("kht6163.mcp: only a person signs in");
+				return ctx.get(CredentialSignIns, { person: principal.person });
+			};
+
 			const save = async (draft: Draft, context: Context): Promise<Saved> => {
 				const servers = store.servers.value;
 				const before = servers.find(({ id }) => id === draft.id);
@@ -132,6 +159,10 @@ export default defineFacet((host) => {
 				const secretsBefore = await files.secretsKept(id);
 				const secrets = secretsIn(draft, secretsBefore);
 				if (secrets === undefined) return "badSecret";
+				const named = namedOf(draft.transport);
+				if (named !== undefined && draft.secrets.length > 0) return "headersAndName";
+				const namedBefore = before === undefined ? undefined : namedOf(before.transport);
+				const isSameSignIn = named?.url === namedBefore?.url && named?.clientName === namedBefore?.clientName;
 				const perSession = draft.perSession && draft.transport.kind === "program";
 				if (perSession) {
 					const takes = await files.machineTakes(id, draft.name);
@@ -140,15 +171,29 @@ export default defineFacet((host) => {
 				const { name, transport, place } = draft;
 				const thing = before?.thing ?? null;
 				const next: Entry = { id, name, transport, place, perSession, secrets: Object.keys(secrets), thing };
+				if (isSameSignIn && before?.signIn !== undefined) next.signIn = before.signIn;
 				const as = asPerson(context);
 				await files.keep(next, secrets);
 				try {
+					if (!isSameSignIn) await files.keepSignIn(id, undefined);
+					// Its source comes with its entry, and before its server.
+					if (named !== undefined) await store.put({ ...next }, context);
 					// Pi Roam's server stays the same one, and signed in, unless its tools go elsewhere.
-					if (before?.place === place && !perSession && (await isThere(before, context))) {
+					if (
+						before?.place === place &&
+						!perSession &&
+						(named === undefined) === (namedBefore === undefined) &&
+						(await isThere(before, context))
+					) {
 						if (before.name !== name) await things.rename({ thing: thing!, name }, context);
-						await changed(before, next, files, as);
+						// One with a source goes where that is by itself.
+						if (named === undefined) await changed(before, next, files, as);
 					} else {
-						const after = perSession ? null : await made(next, files, as);
+						const after = perSession
+							? null
+							: named === undefined
+								? await made(next, files, as)
+								: await madeNamed(next, context);
 						if (before !== undefined) await removed(before, context);
 						next.thing = after;
 					}
@@ -156,6 +201,8 @@ export default defineFacet((host) => {
 				} catch (error) {
 					if (before === undefined) await files.forget(id);
 					else await files.keep(before, secretsBefore);
+					if (named !== undefined)
+						await (before === undefined ? store.drop({ id }, context) : store.put(before, context));
 					throw error;
 				}
 				await store.put(next, context);
@@ -173,11 +220,48 @@ export default defineFacet((host) => {
 					await store.drop({ id }, ctx);
 					return null;
 				},
+				startSignIn: async ({ id, method: by }, ctx) => {
+					const { thing } = namedEntry(id);
+					return (await signInsOf(ctx)).start({ flow: FLOW as FlowName, method: by, thing }, ctx);
+				},
+				signIn: async ({ id, attempt }, ctx) => {
+					const { thing } = namedEntry(id);
+					const signIns = await signInsOf(ctx);
+					const { credential } = await signIns.adopt({ attempt, flow: FLOW as FlowName, thing }, ctx);
+					const { url, clientName, state } = credential as Credential;
+					const { entry, named } = namedEntry(id);
+					if (named.url !== url || named.clientName !== clientName)
+						throw new Error("kht6163.mcp: the server was changed during the sign-in");
+					await files.keepSignIn(id, state);
+					await store.put({ ...entry, signIn: attempt }, ctx);
+					return null;
+				},
 			};
 		},
 		// Its calls carry the keys.
 		{ admit: admitOwner, untraced: true },
 	);
+	contribute(host, mcpManager.id("sign-ins"), (self) => {
+		const store = self.get(Store, {});
+		const runtime = self.registry(ServerRuntime);
+		const sources = self.writable<readonly McpSignInSource[]>([]);
+		const unchanging = self.writable(null);
+		let before = "[]";
+		self.on(store.servers, ({ value }) => {
+			const all = value.flatMap(({ id, transport, signIn }) => {
+				const named = namedOf(transport);
+				return named === undefined ? [] : [{ id, named, signIn }];
+			});
+			// New sources connect all their servers anew: only for a change of one of them.
+			const now = JSON.stringify(all);
+			if (now === before) return;
+			before = now;
+			const files = filesIn(runtime.value.home);
+			sources.set(all.map(({ id, named }) => source(id, named, files, unchanging)));
+		});
+		self.contribute(McpSignInSources, sources);
+		self.contribute(CredentialFlows, [signInFlow(() => store.servers.value)]);
+	});
 	// The scripts name files of this version of Pi Roam and of this plugin: written anew at each start.
 	contribute(host, mcpManager.id("scripts"), (self) => {
 		const store = self.get(Store, {});

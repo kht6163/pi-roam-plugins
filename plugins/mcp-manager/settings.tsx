@@ -1,7 +1,8 @@
 // Pi's "This Pi → MCP" row (owners only) and its sheet: the servers with how they are, and each one's form. What a
 // server's own settings have in Pi Roam (its tools, the sign-in, Reconnect) is drawn here by Pi Roam.
 import { Stack } from "@earendil-works/elanor-react";
-import { PI_WORKSPACE, type ThingId, type WorkspaceId } from "@earendil-works/pi-roam/v1";
+import { type Context, PI_WORKSPACE, type ThingId, type WorkspaceId } from "@earendil-works/pi-roam/v1";
+import type { FlowName } from "@earendil-works/pi-roam/v1/auth";
 import { Project } from "@earendil-works/pi-roam/v1/coding";
 import { type McpServerId, McpServerKind } from "@earendil-works/pi-roam/v1/mcp";
 import {
@@ -12,6 +13,7 @@ import {
 	EditIcon,
 	ErrorLine,
 	type Held,
+	KeyIcon,
 	PlugConnectIcon,
 	RowHeading,
 	RowList,
@@ -25,8 +27,9 @@ import {
 	useWorkspace,
 	ValueRow,
 } from "@earendil-works/pi-roam/v1/web";
-import { useState } from "react";
-import { type Entry, McpManager } from "./contract.ts";
+import { SignInForm } from "@earendil-works/pi-roam/v1/web/auth";
+import { useMemo, useState } from "react";
+import { type Entry, FLOW, McpManager, namedOf } from "./contract.ts";
 import { FIGMA, FRESH, type Place, ServerForm } from "./form.tsx";
 import { messages } from "./messages.ts";
 import { Paste } from "./paste.tsx";
@@ -216,6 +219,39 @@ function ConnectedRow({ label, workspace, thing, onChoose }: RowProps & { readon
 	return <ValueRow label={label} onChoose={onChoose} value={value()} />;
 }
 
+/** The sign-in of a server with a name of its own for Pi, which Pi Roam's settings of it leave to this plugin. */
+function SignIn({
+	entry: { id, name, signIn },
+	held,
+	thing,
+}: {
+	readonly entry: Entry;
+	readonly held: HeldManager;
+	readonly thing: ThingId;
+}) {
+	const { t } = useMessages(messages);
+	const action = useAction(held);
+	const { plain } = held;
+	const forThing = useMemo(
+		() => ({ thing, start: (method: string, ctx: Context) => plain.startSignIn({ id, method }, ctx) }),
+		[id, plain, thing],
+	);
+	return (
+		<div data-mcp-sign-in="">
+			<SignInForm
+				flow={FLOW as FlowName}
+				forThing={forThing}
+				Icon={KeyIcon}
+				label={t(signIn === undefined ? "signInAction" : "signInAgain")}
+				name={name}
+				onDone={(attempt) => void action.run((ctx) => plain.signIn({ id, attempt }, ctx))}
+				press="row"
+			/>
+			<ErrorLine text={action.error} />
+		</div>
+	);
+}
+
 function OneServer({
 	entry,
 	held,
@@ -253,6 +289,9 @@ function OneServer({
 				/>
 			</RowList>
 			<ErrorLine text={action.error} />
+			{namedOf(entry.transport) === undefined || entry.thing === null ? null : (
+				<SignIn entry={entry} held={held} thing={entry.thing} />
+			)}
 			{isScripted ? <RowNote>{t("scripted")}</RowNote> : null}
 			{entry.thing === null ? (
 				<RowList>

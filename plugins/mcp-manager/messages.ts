@@ -30,6 +30,14 @@ export const messages = mcpManager.messages({
 		headers: "Headers",
 		headersLine:
 			"For a server that wants an API key, such as Authorization with Bearer and the key. Without any, a server that wants a sign-in (OAuth) gets a Sign in button once it is added.",
+		clientName: "OAuth app name",
+		clientNameLine:
+			"The name Pi signs in (OAuth) under, as oauth.clientName in an mcp.json. Leave it empty unless the server wants a certain one; headers can't be used with it.",
+		signInAction: "Sign in",
+		signInAgain: "Sign in again",
+		signedInAs: (name: string) => `MCP manager, as ${name}`,
+		signedOut: "Sign in to use this server: Settings, This Pi, MCP.",
+		headersAndName: "Use either headers or an OAuth app name, not both.",
 		environment: "Environment variables",
 		environmentLine: "Put passwords and keys here, not in the command: these are never shown again.",
 		addSecret: "Add",
@@ -55,7 +63,7 @@ export const messages = mcpManager.messages({
 		figmaLine:
 			"Figma's desktop app has to be open: in a design file, switch to Dev Mode (Shift+D) and press Enable desktop MCP server on the right. It needs a Dev or Full seat of a paid plan.",
 		figmaRemote:
-			"Figma lets only the apps on its list sign in at mcp.figma.com, and Pi isn't one. Use http://127.0.0.1:3845/mcp of its desktop app.",
+			"Figma lets only the apps on its list sign in at mcp.figma.com, and Pi isn't one. http://127.0.0.1:3845/mcp of its desktop app needs no sign-in.",
 		pasteLine: "What .mcp.json, Claude Code or Cursor have. Every server in it is added.",
 		pasteBad: "This is no mcp.json with servers in it.",
 		pasteAdd: (servers: number) => `Add ${servers}`,
@@ -90,6 +98,14 @@ export const messages = mcpManager.messages({
 		headers: "헤더",
 		headersLine:
 			"API 키가 필요한 서버에 씁니다. 예: Authorization에 Bearer와 키. 로그인(OAuth)이 필요한 서버는 헤더 없이 추가하면 로그인 버튼이 나옵니다.",
+		clientName: "OAuth 앱 이름",
+		clientNameLine:
+			"로그인(OAuth)할 때 서버에 알리는 앱 이름입니다. mcp.json의 oauth.clientName과 같습니다. 서버가 정해진 이름을 요구할 때만 넣으세요. 헤더와 함께 쓸 수 없습니다.",
+		signInAction: "로그인",
+		signInAgain: "다시 로그인",
+		signedInAs: (name: string) => `MCP 관리(앱 이름 ${name})`,
+		signedOut: "이 서버를 쓰려면 설정 → 이 Pi → MCP에서 로그인하세요.",
+		headersAndName: "헤더와 OAuth 앱 이름은 함께 쓸 수 없습니다. 하나만 남기세요.",
 		environment: "환경변수",
 		environmentLine: "비밀번호와 키는 명령이 아니라 여기에 넣으세요. 저장한 값은 다시 보여 주지 않습니다.",
 		addSecret: "추가",
@@ -115,7 +131,7 @@ export const messages = mcpManager.messages({
 		figmaLine:
 			"Figma 데스크톱 앱이 열려 있어야 합니다. 디자인 파일에서 Dev Mode(Shift+D)로 바꾸고 오른쪽의 Enable desktop MCP server를 누르세요. 유료 요금제의 Dev 또는 Full 시트가 필요합니다.",
 		figmaRemote:
-			"mcp.figma.com은 Figma 목록에 있는 앱만 로그인할 수 있고 Pi는 목록에 없습니다. 데스크톱 앱의 http://127.0.0.1:3845/mcp를 쓰세요.",
+			"mcp.figma.com은 Figma 목록에 있는 앱만 로그인할 수 있고 Pi는 목록에 없습니다. 데스크톱 앱의 http://127.0.0.1:3845/mcp는 로그인 없이 쓸 수 있습니다.",
 		pasteLine: ".mcp.json이나 Claude Code, Cursor에서 쓰던 설정을 붙여넣으세요. 안에 있는 서버를 모두 추가합니다.",
 		pasteBad: "서버가 들어 있는 mcp.json이 아닙니다.",
 		pasteAdd: (servers: number) => `${servers}개 추가`,

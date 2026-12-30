@@ -40,6 +40,11 @@ it("finds the servers in what is pasted", () => {
 		],
 		skipped: ["none", "!!"],
 	});
+	const named = { url: "https://x/mcp", auth: "oauth", oauth: { clientName: " An App " } };
+	assert.deepEqual(pasted(JSON.stringify({ mcpServers: { named, plain: { ...named, oauth: {} } } }))?.servers, [
+		{ name: "named", transport: { kind: "address", url: named.url, clientName: "An App" }, secrets: [] },
+		{ name: "plain", transport: { kind: "address", url: named.url }, secrets: [] },
+	]);
 	assert.equal(pasted('{"a":{"command":"x"}}')?.servers.length, 1);
 	assert.equal(pasted('{"servers":{"a":{"url":"http://x"}}}')?.servers.length, 1);
 	for (const bad of ["", "[]", "{}", "{", '{"mcpServers":{}}']) assert.equal(pasted(bad), undefined, bad);

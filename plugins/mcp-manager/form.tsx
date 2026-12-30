@@ -56,6 +56,7 @@ export function ServerForm({
 	const [name, setName] = useState(from.name);
 	const [kind, setKind] = useState<Transport["kind"]>(transport.kind);
 	const [url, setUrl] = useState(transport.kind === "address" ? transport.url : "");
+	const [clientName, setClientName] = useState((transport.kind === "address" && transport.clientName) || "");
 	const [line, setLine] = useState(transport.kind === "program" ? lineOf(transport.words) : "");
 	const [folder, setFolder] = useState(transport.kind === "program" ? transport.folder : "");
 	const [secrets, setSecrets] = useState<readonly Secret[]>(
@@ -65,13 +66,15 @@ export function ServerForm({
 	const [place, setPlace] = useState(from.place ?? everywhere);
 	const [perSession, setPerSession] = useState(from.perSession);
 	const [wrong, setWrong] = useState<
-		"missingName" | "missingUrl" | "missingCommand" | "nameTaken" | "badSecret" | "badFile"
+		"missingName" | "missingUrl" | "missingCommand" | "nameTaken" | "badSecret" | "badFile" | "headersAndName"
 	>();
 
 	const typed = (): Transport | undefined => {
 		if (kind === "address") {
 			const address = url.trim();
-			return /^https?:\/\/\S+$/.test(address) && URL.canParse(address) ? { kind, url: address } : undefined;
+			if (!/^https?:\/\/\S+$/.test(address) || !URL.canParse(address)) return undefined;
+			const own = clientName.trim();
+			return { kind, url: address, ...(own === "" ? {} : { clientName: own }) };
 		}
 		const words = wordsOf(line);
 		return words === undefined ? undefined : { kind, words, folder: folder.trim() };
@@ -152,6 +155,20 @@ export function ServerForm({
 			<RowNote>{t("nameLine")}</RowNote>
 			{kind === "address" && /^https:\/\/mcp\.figma\.com/.test(url.trim()) ? (
 				<RowNote>{t("figmaRemote")}</RowNote>
+			) : null}
+			{kind === "address" ? (
+				<>
+					<RowList>
+						<InputRow
+							data={{ "data-mcp-client-name": "" }}
+							label={t("clientName")}
+							onChange={setClientName}
+							placeholder="Pi"
+							value={clientName}
+						/>
+					</RowList>
+					<RowNote>{t("clientNameLine")}</RowNote>
+				</>
 			) : null}
 			<RowHeading>{t(kind === "address" ? "headers" : "environment")}</RowHeading>
 			<RowList>

@@ -16,6 +16,7 @@ import {
 	type WorkspaceId,
 	withTicks,
 } from "@earendil-works/pi-roam/v1";
+import { type AttemptId, CredentialSignIn } from "@earendil-works/pi-roam/v1/auth";
 import { ThisDevice } from "@earendil-works/pi-roam/v1/environments";
 import { type McpServerId, McpServerKind } from "@earendil-works/pi-roam/v1/mcp";
 import { OneThing } from "@earendil-works/pi-roam/v1/server";
@@ -33,6 +34,7 @@ import {
 import { fauxAssistantMessage, fauxToolCall } from "@earendil-works/pi-roam/v1/worker";
 import { type Draft, type Entry, McpManager } from "../contract.ts";
 import { httpServer } from "./http.ts";
+import { oauthServer } from "./oauth-server.ts";
 
 const ROOT = fileURLToPath(new URL("../", import.meta.url));
 const PI = ["mcp", "environments"].map((name) =>
@@ -221,6 +223,90 @@ it("reaches an address with a key through the bridge, and one without as Pi Roam
 		assert.equal(kept?.kind, "http");
 	} finally {
 		http.close();
+	}
+});
+
+/** The status of `entry` in Pi Roam, once it is a `kind`. */
+const statusOf = (entry: Entry, kind: string) =>
+	asOwner(async (ctx) => {
+		const at = { workspace: entry.place, thing: entry.thing as McpServerId };
+		const server = await ctx.get(McpServerKind.contract, at);
+		return until(server.status!, (status) => status.kind === kind, within(`a status of ${kind}`, ctx));
+	});
+
+/** Signs in at server `id` as its page does, the browser being `fetch`; why it failed, if it did. */
+const signIn = (id: string) =>
+	asOwner(async (ctx) => {
+		const manager = await ctx.get(McpManager, {});
+		const attempt: AttemptId = await manager.startSignIn({ id, method: "oauth" }, ctx);
+		const own = await ctx.get(CredentialSignIn, {});
+		const soon = within("the sign-in", ctx);
+		const step = await until(own.attempt, (now) => now?.status === "ended" || !!now?.notices.length, soon);
+		if (step?.status === "ended") return step.failure.said;
+		const [notice] = step!.notices;
+		assert.ok(notice?.type === "auth_url");
+		assert.equal((await fetch(notice.url)).status, 200);
+		await until(own.attempt, (now) => now?.status === "done", soon);
+		await manager.signIn({ id, attempt }, ctx);
+		return undefined;
+	});
+
+it("signs in under the name given, renews it, and drops it with the address", async () => {
+	const lasts = { seconds: 1 };
+	const oauth = await oauthServer("An App", lasts);
+	try {
+		const url = `${oauth.origin}/mcp`;
+		const named = (clientName: string, at = url) => ({
+			name: "named",
+			transport: { kind: "address" as const, url: at, clientName },
+			secrets: [],
+		});
+		const headers = [{ name: "X-Key", value: "x" }];
+		assert.equal(await save({ ...named("An App"), secrets: headers }), "headersAndName");
+		assert.equal(await save(named("Another")), "saved");
+		const [first] = (await servers()) as [Entry];
+		const { id } = first;
+		await statusOf(first, "signIn");
+		assert.match(JSON.stringify(await signIn(id)), /named \\"Another\\" \(403\)/);
+
+		// The same server in Pi Roam, by its other name.
+		assert.equal(await save({ id, ...named("An App") }), "saved");
+		assert.equal((await servers())[0]!.thing, first.thing);
+		assert.equal(await signIn(id), undefined);
+		assert.deepEqual(oauth.registered, ["Another", "An App"]);
+		const [signedIn] = (await servers()) as [Entry];
+		assert.deepEqual(await toolsOf(signedIn), ["ask"]);
+		// Its token was about to run out from the start.
+		assert.ok(oauth.grants.includes("refresh_token"));
+
+		const file = join(t.home, ".config/kht6163-mcp", `${id}.oauth.json`);
+		assert.equal((await stat(file)).mode & 0o777, 0o600);
+		assert.ok(!(await under(t.dataDir)).includes("refresh-"));
+
+		// What isn't its sign-in's leaves it signed in.
+		assert.equal(await save({ id, ...named("An App"), name: "renamed" }), "saved");
+		assert.deepEqual(await toolsOf((await servers())[0]!), ["ask"]);
+		assert.ok((await servers())[0]!.signIn);
+
+		assert.equal(await save({ id, ...named("An App", `${oauth.origin}/other/mcp`) }), "saved");
+		const [moved] = (await servers()) as [Entry];
+		assert.equal(moved.signIn, undefined);
+		await assert.rejects(stat(file));
+		await statusOf(moved, "signIn");
+
+		// Without a name, Pi Roam signs in to it.
+		assert.equal(await save({ id, name: "named", transport: { kind: "address", url }, secrets: [] }), "saved");
+		const [plain] = (await servers()) as [Entry];
+		assert.notEqual(plain.thing, first.thing);
+		const source = await asOwner(async (ctx) => {
+			const at = { workspace: place, thing: plain.thing as McpServerId };
+			return until((await ctx.get(McpServerKind.contract, at)).source!, () => true, ctx);
+		});
+		assert.equal(source, null);
+		await remove(id);
+		assert.deepEqual(await readdir(join(t.home, ".config/kht6163-mcp")), ["bridge.mjs"]);
+	} finally {
+		oauth.close();
 	}
 });
 
