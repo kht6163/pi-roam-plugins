@@ -1,0 +1,220 @@
+import {
+	arr,
+	BACKGROUND_CONTEXT,
+	type Context,
+	type Ctx,
+	defineFacet,
+	type FolderPath,
+	invalid,
+	method,
+	obj,
+	type PiRoamPrincipal,
+	reportError,
+	SessionId,
+	type Static,
+	sessionOf,
+	str,
+	Workspace,
+	WorkspaceId,
+	withTicks,
+} from "@earendil-works/pi-roam/v1";
+import { MachineId } from "@earendil-works/pi-roam/v1/environments";
+import { admitOwner, makeWorkspace, ServerRuntime, Things } from "@earendil-works/pi-roam/v1/server";
+import { MachineConnections, type MachineKeep, reachMachine } from "@earendil-works/pi-roam/v1/server/environments";
+import { nearestDefaults } from "@earendil-works/pi-roam/v1/server/sessions";
+import { SessionWorkspace } from "@earendil-works/pi-roam/v1/sessions";
+import { Worktrees } from "./contract.ts";
+import {
+	addWorktree,
+	hasCommit,
+	hasOwnWork,
+	merge,
+	PREFIX,
+	removeWorktree,
+	repositoryOf,
+	type Shell,
+	stateOf,
+} from "./git.ts";
+import { messages } from "./messages.ts";
+import { worktrees } from "./plugin.ts";
+
+/** A session's worktree. Any change of it is a new version of `Kept`, or a Pi with some refuses to load the plugin. */
+const Entry = obj({ session: SessionId, place: WorkspaceId, machine: MachineId, root: str(), folder: str() });
+type Entry = Static<typeof Entry>;
+
+const Kept = worktrees.document("sessions", {
+	schema: obj({ entries: arr(Entry) }),
+	version: 1,
+	initial: () => ({ entries: [] }),
+	persist: true,
+	checkpointWhen: () => true,
+});
+
+const Store = worktrees.local("store", {
+	version: 1,
+	params: {},
+	members: { entries: arr(Entry), put: method(Entry), drop: method(obj({ session: SessionId })) },
+});
+
+type Root = Ctx<PiRoamPrincipal>;
+
+/** git writes many files, and runs a repository's hooks. */
+const GIT_MS = 10 * 60_000;
+
+/** Nothing waits on a person. */
+const ENV = { GIT_TERMINAL_PROMPT: "0", GIT_PAGER: "cat", GIT_EDITOR: "true", LC_ALL: "C" };
+
+const refused = (key: "noFolder" | "notHere" | "notGit" | "noCommit") =>
+	invalid("args", `kht6163.worktrees: ${key}`, { message: messages.message(key) });
+
+/** Commands on `machine`, as the server reaches it at `place`. */
+async function shellAt(keep: MachineKeep, place: WorkspaceId, machine: MachineId, root: Root): Promise<Shell> {
+	const host = await reachMachine(await root.get(Things, {}), keep, place, machine, root);
+	if (host === undefined || host.platform !== "posix") throw refused("notHere");
+	return async (argv, cwd) => {
+		let [out, err] = ["", ""];
+		const options = {
+			cwd,
+			timeout: GIT_MS,
+			env: ENV,
+			onOutput: (text: string, _context: Context, { stream }: { readonly stream: string }) => {
+				if (stream === "stderr") err = (err + text).slice(-16_384);
+				else out += text;
+			},
+		};
+		const done = await host.env.exec(argv, options, root);
+		return done.ok ? { code: done.value.exitCode, out, err } : { code: 127, out, err: done.error.message };
+	};
+}
+
+const two = (n: number) => String(n).padStart(2, "0");
+
+/** `pi/1230-174205`: when it was made, to the second: a session restored later never finds another's worktree in its folder. */
+const branchNow = (now = new Date()) =>
+	`${PREFIX}${two(now.getMonth() + 1)}${two(now.getDate())}-${[now.getHours(), now.getMinutes(), now.getSeconds()].map(two).join("")}`;
+
+export default defineFacet((host) => {
+	/** One change of worktrees at a time. */
+	let last: Promise<unknown> = Promise.resolve();
+	const inTurn = <T>(work: () => Promise<T>): Promise<T> => {
+		const next = last.then(work, work);
+		last = next.catch(() => undefined);
+		return next;
+	};
+
+	host.serve(Store, (_params, self) => {
+		const kept = self.document(Kept);
+		return {
+			entries: self.derive([kept], ([{ entries }]) => entries),
+			put: async (entry, ctx) => {
+				await kept.change((all) => {
+					all.entries.push(entry);
+				}, ctx);
+				return null;
+			},
+			drop: async ({ session }, ctx) => {
+				await kept.change((all) => {
+					all.entries = all.entries.filter((entry) => entry.session !== session);
+				}, ctx);
+				return null;
+			},
+		};
+	});
+
+	host.serve(
+		Worktrees,
+		(_params, principal, _admitted, self) => {
+			const store = self.get(Store, {});
+			const runtime = self.registry(ServerRuntime);
+			const connections = self.registry(MachineConnections);
+
+			/** Works as the server: only owners get here. */
+			const asServer = <T>(context: Context, work: (root: Root) => Promise<T>) =>
+				inTurn(() => runtime.value.host.root(work, context));
+			const at = async <T>(
+				session: SessionId,
+				context: Context,
+				work: (shell: Shell, entry: Entry, root: Root) => Promise<T>,
+			) =>
+				asServer(context, async (root) => {
+					const entry = store.entries.value.find((each) => each.session === session);
+					if (entry === undefined) throw refused("notHere");
+					return work(await shellAt(connections.value, entry.place, entry.machine, root), entry, root);
+				});
+
+			/** Deletes the worktrees of archived and removed sessions of a repository that have no work of their own. */
+			const sweep = async (shell: Shell, machine: MachineId, repository: string, root: Root) => {
+				const here = store.entries.value.filter((entry) => entry.machine === machine && entry.root === repository);
+				if (here.length === 0) return;
+				const things = await root.get(Things, {});
+				const known = await things.archivedOf({ workspaces: here.map(({ session }) => session) }, root);
+				for (const entry of here) {
+					const isLive = known.some(({ workspace, archived }) => workspace === entry.session && !archived);
+					if (isLive || hasOwnWork(await stateOf(shell, entry))) continue;
+					await removeWorktree(shell, entry);
+					await store.drop({ session: entry.session }, root);
+				}
+			};
+
+			return {
+				sessions: self.derive([store.entries], ([entries]) => entries.map(({ session }) => session)),
+				start: ({ place, name }, context) =>
+					asServer(context, async (root) => {
+						if (principal.kind !== "person") throw refused("notHere");
+						const { location } = await nearestDefaults(place, root);
+						if (location?.kind !== "folder") throw refused("noFolder");
+						const { machine, folder } = location.location;
+						const shell = await shellAt(connections.value, place, machine, root);
+						const repository = await repositoryOf(shell, folder);
+						if (repository === undefined) throw refused("notGit");
+						if (!(await hasCommit(shell, repository.root))) throw refused("noCommit");
+						const worktree = await addWorktree(shell, repository.root, branchNow());
+						// After it, so none gets the folder of one just deleted.
+						await sweep(shell, machine, repository.root, root).catch((error: unknown) =>
+							reportError(
+								"kht6163.worktrees: deleting worktrees of archived sessions",
+								error,
+								BACKGROUND_CONTEXT,
+							),
+						);
+						try {
+							const works = [worktree.folder, repository.below].filter((each) => each !== "").join("/");
+							const { workspace } = await makeWorkspace(
+								await root.get(Things, {}),
+								SessionWorkspace,
+								{
+									workspace: place,
+									name,
+									input: {
+										location: { kind: "folder", location: { machine, folder: works as FolderPath } },
+										nameFromFirstMessage: true,
+									},
+									by: { kind: "person", person: principal.person },
+								},
+								root,
+							);
+							const session = sessionOf(workspace);
+							await store.put({ session, place, machine, ...worktree }, root);
+							return { session };
+						} catch (error) {
+							await removeWorktree(shell, worktree);
+							throw error;
+						}
+					}),
+				look: ({ session }, context) => at(session, context, (shell, entry) => stateOf(shell, entry)),
+				merge: ({ session }, context) => at(session, context, (shell, entry) => merge(shell, entry)),
+				close: ({ session, discard }, context) =>
+					at(session, context, async (shell, entry, root) => {
+						if (!discard && hasOwnWork(await stateOf(shell, entry))) return { kind: "unmerged" };
+						// Its agent first: nothing writes in a folder that goes.
+						const place = withTicks(await root.get(Workspace, { workspace: entry.place }), "move");
+						await place?.archiveWorkspace({ workspace: session, archived: true }, root);
+						const kept = await removeWorktree(shell, entry);
+						await store.drop({ session }, root);
+						return { kind: "closed", kept, place: entry.place };
+					}),
+			};
+		},
+		{ admit: admitOwner },
+	);
+});

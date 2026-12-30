@@ -10,6 +10,7 @@
 | [Skill switches](plugins/skills/README.md) (`kht6163.skills`) | 스킬을 하나씩 켜고 끕니다. |
 | [Hindsight](plugins/hindsight/README.md) (`kht6163.hindsight`) | 이 머신에 설치된 Hindsight로 세션이 프로젝트를 기억합니다. 터미널의 pi와 메모리를 함께 씁니다. |
 | [MCP manager](plugins/mcp-manager/README.md) (`kht6163.mcp`) | MCP 서버를 환경변수, API 키와 함께 화면에서 추가합니다. OAuth 로그인과 Figma 데스크톱 앱도 됩니다. |
+| [Worktree sessions](plugins/worktrees/README.md) (`kht6163.worktrees`) | 버튼으로 세션을 git 워크트리에서 시작합니다. 여러 세션의 변경이 섞이지 않고, 끝나면 버튼으로 합칩니다. |
 
 ## 설치
 
@@ -33,7 +34,7 @@ pi-roam plugin install git:github.com/kht6163/pi-roam-plugins
 특정 버전에 고정하려면 주소 뒤에 태그를 붙입니다.
 
 ```text
-git:github.com/kht6163/pi-roam-plugins@v0.11.0
+git:github.com/kht6163/pi-roam-plugins@v0.12.0
 ```
 
 > [!NOTE]

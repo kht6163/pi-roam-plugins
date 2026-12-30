@@ -1,0 +1,6 @@
+/* Beside the model picker, and like it. */
+.button {
+	align-self: center;
+	color: var(--semantic-color-text-primary);
+	font: var(--semantic-typography-ui-secondary);
+}
