@@ -1,0 +1,32 @@
+.notice {
+	display: flex;
+	align-items: flex-start;
+	gap: var(--semantic-dimension-space-gap-small);
+	color: var(--semantic-color-text-secondary);
+	font: var(--semantic-typography-ui-secondary);
+}
+
+/* As tall as the first line, so the icon is centered on it. */
+.icon {
+	flex: none;
+	inline-size: var(--semantic-dimension-size-icon);
+	block-size: 1lh;
+	color: var(--semantic-color-icon-secondary);
+}
+
+.lines {
+	min-inline-size: 0;
+}
+
+.headline,
+.details {
+	margin: 0;
+	overflow-wrap: anywhere;
+	color: inherit;
+	font: inherit;
+}
+
+.details {
+	white-space: pre-line;
+	opacity: 0.8;
+}
