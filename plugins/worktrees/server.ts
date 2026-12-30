@@ -266,10 +266,9 @@ export default defineFacet((host, self) => {
 				// Not in turn: its worktree goes in a turn of its own (`SessionRemoved`).
 				remove: ({ session }, context) =>
 					runtime.value.host.root(async (root) => {
-						const entry = store.entries.value.find((each) => each.session === session);
-						if (entry === undefined) throw refused("notHere");
 						const { info } = await root.get(Workspace, { workspace: session });
-						const place = (await until(info, () => true, root)).parent ?? entry.place;
+						const { kind, parent: place } = await until(info, () => true, root);
+						if (kind !== SessionWorkspace.name || place === null) throw refused("notHere");
 						const above = withTicks(await root.get(Workspace, { workspace: place }), "move");
 						if (above === undefined) throw refused("notHere");
 						await above.removeWorkspace({ workspace: session }, root);

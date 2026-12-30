@@ -5,6 +5,7 @@ import { rm } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { it } from "node:test";
 import { BACKGROUND_CONTEXT as context, until, Workspace, withTicks } from "@earendil-works/pi-roam/v1";
+import { SessionWorkspace } from "@earendil-works/pi-roam/v1/sessions";
 import { DESKTOP, PHONE, SHOTS, within } from "@earendil-works/pi-roam/v1/testing";
 import { Worktrees } from "../contract.ts";
 import { appPage } from "./app.ts";
@@ -94,6 +95,45 @@ for (const [name, viewport] of Object.entries({ PHONE, DESKTOP }))
 			await press("[data-worktrees-delete-anyway]");
 			await leaves(0);
 			assert.ok(!existsSync(otherFolder!));
+			assert.deepEqual(browser.errors, []);
+		} finally {
+			await page.close(context);
+			await rm(dirname(root), { recursive: true, force: true });
+		}
+	});
+
+for (const [name, viewport] of Object.entries({ PHONE, DESKTOP }))
+	it(`deletes and archives a session without a worktree, on the page or not: ${name}`, async () => {
+		const root = repository();
+		const { page, browser, project, menu, press, asOwner } = await appPage(viewport);
+		try {
+			const place = await project("Shop", root);
+			const make = (title: string) =>
+				asOwner(async (ctx) => {
+					const at = withTicks(await ctx.get(Workspace, { workspace: place }), "make")!;
+					return (await at.makeWorkspace({ kind: SessionWorkspace.name, name: title, input: {} }, ctx)).workspace;
+				});
+			const [shown, away, archived, left] = [await make("A"), await make("B"), await make("C"), await make("D")];
+			const row = (session: string) => `document.querySelector('[data-coding-row="${session}"]')`;
+			const act = async (session: typeof shown, on: typeof shown, action: string) => {
+				await page.open(`/at/w/${on}?app=pi.coding.app`);
+				await browser.wait("document.querySelector('[data-composer-attach]')");
+				await menu(session);
+				await press(`[data-coding-action="pi.coding.${action}"]`);
+				if (action === "remove") await press("[data-coding-confirm] [data-things-confirm-go]");
+				await browser.wait(`${row(left)} && !${row(session)}`);
+				await browser.wait(`location.pathname.endsWith("${on === session ? place : on}")`);
+			};
+			await act(shown, shown, "remove");
+			await act(away, left, "remove");
+			await act(archived, archived, "archive");
+			// The page is in the project, which is no session: Pi's own Delete.
+			await page.open(`/at/w/${left}?app=pi.coding.app`);
+			await browser.wait("document.querySelector('[data-composer-attach]')");
+			await menu(place);
+			await press('[data-coding-action="pi.coding.remove"]');
+			await press("[data-coding-confirm] [data-things-confirm-go]");
+			await browser.wait(`!${row(place)}`);
 			assert.deepEqual(browser.errors, []);
 		} finally {
 			await page.close(context);

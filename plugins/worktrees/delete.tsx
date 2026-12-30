@@ -3,9 +3,9 @@
 // lose it goes on, else a sheet on top says what would go. Where Pi's page is not as read here the warning is missing and
 // Delete works as ever; the server keeps the work either way (`removeWorktree`).
 //
-// A session with a worktree is then deleted from here: on a phone, Pi's own Delete of the session on the page leaves the
-// page first, which takes its call back.
-import { BACKGROUND_CONTEXT, type SessionId, type WorkspaceId } from "@earendil-works/pi-roam/v1";
+// A session with a worktree, and any session on the page, is then deleted from here: Pi's own Delete leaves the page
+// first, which on a phone closes the drawer, the question on it with it, and so takes the call back (Pi 1.12.0).
+import { BACKGROUND_CONTEXT, type SessionId, sessionOf, type WorkspaceId } from "@earendil-works/pi-roam/v1";
 import {
 	ActionRow,
 	CallSplitIcon,
@@ -54,10 +54,14 @@ const inSettings = () =>
 		.at(-1)
 		?.getAttribute("data-things-workspace-settings") as WorkspaceId | undefined;
 
+/** Whether the page is of `workspace`, or of something in it. */
+const isOnPage = (workspace: WorkspaceId) => location.pathname.split("/").includes(workspace);
+
 export function DeleteWarning() {
 	const hold = useHeld(Worktrees, {}, READ);
 	const plain = hold.kind === "ready" ? hold.held.plain : undefined;
 	const sessions: readonly SessionId[] = hold.kind === "ready" ? hold.held.data.sessions : [];
+	const hasWorktree = (workspace: WorkspaceId) => sessions.some((each) => each === workspace);
 	const links = useLinks();
 	const [asked, setAsked] = useState<Asked>();
 	/** The line last pressed in the rail: the one its menu, and then the question, is of. */
@@ -72,16 +76,15 @@ export function DeleteWarning() {
 		passing.current = undefined;
 	};
 	const goOn = async (go: HTMLElement, workspace: WorkspaceId) => {
-		const session = sessions.find((each) => each === workspace);
-		if (plain === undefined || session === undefined) return press(go);
-		const isShown = location.pathname.split("/").includes(session);
+		const isShown = isOnPage(workspace);
+		if (plain === undefined || !(isShown || hasWorktree(workspace))) return press(go);
 		try {
-			const { place } = await plain.remove({ session }, BACKGROUND_CONTEXT);
+			const { place } = await plain.remove({ session: sessionOf(workspace) }, BACKGROUND_CONTEXT);
 			// Either closes Pi's question.
 			if (isShown) links.replace({ kind: "workspace", workspace: place });
 			else go.closest("[data-things-confirm]")?.querySelector<HTMLElement>("[data-things-confirm-cancel]")?.click();
 		} catch {
-			// Pi's own then, which says what is in the way.
+			// Pi's own then, which says what is in the way: a project the page is in, too.
 			press(go);
 		}
 	};
@@ -99,7 +102,7 @@ export function DeleteWarning() {
 	}, []);
 
 	useEffect(() => {
-		if (plain === undefined || sessions.length === 0) return;
+		if (plain === undefined) return;
 		const onClick = (event: MouseEvent) => {
 			const go = event.target instanceof Element && event.target.closest<HTMLElement>("[data-things-confirm-go]");
 			if (!go || go === passing.current) return;
@@ -109,7 +112,8 @@ export function DeleteWarning() {
 					: go.closest("[data-things-delete-place-confirm]") !== null
 						? inSettings()
 						: undefined;
-			if (workspace === undefined) return;
+			// Without a worktree anywhere, only a session on the page needs more than Pi's own.
+			if (workspace === undefined || (sessions.length === 0 && !isOnPage(workspace))) return;
 			event.preventDefault();
 			event.stopImmediatePropagation();
 			if (isLooking.current) return;
