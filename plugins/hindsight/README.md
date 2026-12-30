@@ -18,7 +18,20 @@ Hindsight 코딩 에이전트 플러그인이 필요합니다. pi에서 이미 �
 npx @vectorize-io/hindsight-coding-agents install pi
 ```
 
-서버 주소, 토큰, 프로젝트별 설정은 `~/.hindsight/coding-agent.json`에서 정합니다. 바꾼 설정은 세션의 작업 프로세스가 다시 시작된 뒤 적용됩니다. 설정의 **Hindsight**에서 서버 연결 상태를 볼 수 있습니다.
+## 연결
+
+설정의 **Hindsight**에서 메모리 위치를 고르고 **연결**을 누릅니다. Pi의 소유자만 볼 수 있습니다.
+
+| 메모리 위치 | 입력할 것 |
+|---|---|
+| Hindsight Cloud (공식) | API 키 |
+| 직접 운영하는 서버 | 주소. 서버가 요구하면 API 키도 |
+
+- 서버가 받아 준 연결만 저장합니다. 실패하면 이유를 보여 주고 아무것도 바꾸지 않습니다.
+- `~/.hindsight/coding-agent.json`에 저장하므로 **이 머신에서 Hindsight를 쓰는 모든 코딩 에이전트**에 적용됩니다. 파일은 내 계정만 읽을 수 있게 저장하고, 저장한 키는 화면에 다시 보내지 않습니다.
+- 다른 서버로 바꾸면 이전 서버의 `apiToken`, `apiTokenEnv`, `apiHeaders`, `apiHeadersCommand`는 지웁니다. 이전 서버의 키가 새 서버로 가지 않게 하기 위해서입니다. `harnesses.pi`에 따로 적은 서버도 지웁니다. 나머지 설정은 그대로 둡니다.
+- 바꾼 연결과 직접 고친 설정은 열려 있는 세션에도 다음 메시지부터 적용됩니다.
+- 이 머신의 데몬으로 쓰려면 `install pi --server daemon`으로 설정합니다.
 
 ## 끄기
 
@@ -31,5 +44,16 @@ npx @vectorize-io/hindsight-coding-agents install pi
 - 기록은 `~/.hindsight/coding-agents-logs/`에 남습니다. 에이전트에게 `hindsight_diagnose`를 실행해 달라고 하면 어떤 메모리를 쓰는지 볼 수 있습니다.
 
 ## 동작 방식
+
+[공식 문서](https://hindsight.ai/oss/sdks/integrations/coding-agents)의 pi 연동을 그대로 따릅니다. 다른 에이전트의 hook과는 이렇게 대응합니다.
+
+| 때 | hook 방식 에이전트 | pi 확장 | 여기서 |
+|---|---|---|---|
+| 세션 시작 | `SessionStart` | 확장을 불러올 때 | 세션의 첫 요청 전. 안내는 대화에 표시 |
+| 메시지를 보낼 때 | `UserPromptSubmit` | `before_agent_start` | 요청 전에 기억을 찾아 전달 |
+| 대화를 압축한 뒤 | 에이전트마다 다름 | `session_compact` | 다음 메시지에서 기억을 처음부터 다시 전달 |
+| 작업이 끝났을 때 | `Stop` | `agent_end`, `session_shutdown` | 대화를 저장하고 끝날 때까지 기다림 |
+
+도구는 MCP 없이 확장이 등록한 것을 그대로 씁니다.
 
 `worker.ts`가 세션마다 `host.mjs`를 별도 프로세스로 띄우고, 그 안에서 Hindsight의 pi 확장(`~/.hindsight/coding-agents/dist/pi.js`)을 실행합니다. 메모리 선택, 검색, 저장은 모두 Hindsight가 하므로 Hindsight를 업데이트하면 그대로 따라갑니다. 기억은 시스템 프롬프트의 `hindsight` 섹션으로 전달합니다. 다른 파일을 쓰려면 `HINDSIGHT_PI_RUNTIME`에 경로를 적습니다.

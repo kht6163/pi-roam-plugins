@@ -14,7 +14,7 @@ import {
 	untilAborted,
 	withTicks,
 } from "@earendil-works/pi-roam/v1";
-import { type ConversationKey, conversationKey, INPUT_ENTRY } from "@earendil-works/pi-roam/v1/harness";
+import { type ConversationKey, conversationId, conversationKey, INPUT_ENTRY } from "@earendil-works/pi-roam/v1/harness";
 import {
 	type ConversationId,
 	type EntryId,
@@ -34,9 +34,9 @@ import {
 	shownText,
 	thingHarness,
 } from "@earendil-works/pi-roam/v1/worker/harness";
-import { HindsightKind } from "./contract.ts";
+import { HindsightKind, Notice } from "./contract.ts";
 import { type At, Extension, type PiEntry, type PiTool } from "./extension.ts";
-import { runtimeFile } from "./installed.ts";
+import { runtimeFile, stampOf } from "./installed.ts";
 import { hindsightPlugin } from "./plugin.ts";
 import { piEntry, said } from "./transcript.ts";
 
@@ -50,6 +50,8 @@ const LATER = "hindsight_update";
 /** A request waits at most this long for memories. Hindsight's own limits are shorter, but for a slow start. */
 const RECALL_MS = 45_000;
 
+const COMPACTION_ENTRY = "pi.compaction";
+
 const PAGE = 100;
 
 export default defineFacet((host) => {
@@ -62,25 +64,62 @@ export default defineFacet((host) => {
 		const tools = self.writable<readonly PiTool[]>([]);
 		/** This device while the agents may use Hindsight; `undefined`: they may not here. */
 		let device: string | undefined;
-		let extension: Promise<Extension | undefined> | undefined;
+		let running: { readonly stamp: string; readonly started: Promise<Extension | undefined> } | undefined;
 
 		const main = (): ConversationKey | undefined => (settings.value?.known ? settings.value.main : undefined);
 
 		const start = async (folder: string): Promise<Extension | undefined> => {
 			const file = runtimeFile();
-			if (!existsSync(file)) return undefined;
+			let own: readonly PiTool[] = [];
+			const onTools = (now: readonly PiTool[]) => {
+				own = now;
+				tools.set(now);
+			};
 			try {
-				return await Extension.start({ host: pluginFile("host.mjs"), file, folder }, (now) => tools.set(now));
+				if (existsSync(file))
+					return await Extension.start({ host: pluginFile("host.mjs"), file, folder }, { onTools, onNotice });
+				return undefined;
 			} catch (error) {
 				reportError("hindsight: its extension for pi doesn't start", error, BACKGROUND_CONTEXT);
 				return undefined;
+			} finally {
+				// None while Hindsight is off for this folder, or has no key.
+				if (own.length === 0 && tools.value.length > 0) tools.set([]);
 			}
+		};
+
+		/** What Hindsight tells people, for the main conversation: shown there, never to the agent. */
+		const onNotice = (text: string) => {
+			const id = main();
+			if (id === undefined) return;
+			const write = async () => {
+				const conversation = await harness.value?.durable.conversation(conversationId(id), BACKGROUND_CONTEXT);
+				await conversation?.submit(
+					{ type: "write", entry: { kind: Notice.kind, data: { text } } },
+					BACKGROUND_CONTEXT,
+				);
+			};
+			write().catch((error: unknown) => reportError("hindsight: showing a notice", error, BACKGROUND_CONTEXT));
+		};
+
+		/** Its extension for `folder`, started anew after it ended, was updated or got other settings. */
+		const extensionFor = async (folder: string): Promise<Extension | undefined> => {
+			const stamp = stampOf();
+			const last = running;
+			const own = await last?.started;
+			// Another caller was faster.
+			if (last !== running) return extensionFor(folder);
+			if (last === undefined || last.stamp !== stamp || own?.ended) {
+				running = { stamp, started: start(folder) };
+				void own?.retire();
+			}
+			return running?.started;
 		};
 		self.onLive(async (ctx) => {
 			try {
 				await untilAborted(ctx);
 			} finally {
-				(await extension)?.stop();
+				(await running?.started)?.stop();
 			}
 		});
 
@@ -88,12 +127,7 @@ export default defineFacet((host) => {
 		const here = async (conversation: ConversationKey, context: Context) => {
 			const location = await harness.value?.location(conversation, context);
 			if (location === undefined || location.machine !== device || SCRATCH.test(location.folder)) return undefined;
-			extension ??= start(location.folder);
-			let hindsight = await extension;
-			if (hindsight?.ended) {
-				extension = start(location.folder);
-				hindsight = await extension;
-			}
+			const hindsight = await extensionFor(location.folder);
 			const at: At = { cwd: location.folder, session: runtime.value.session };
 			return hindsight === undefined ? undefined : { hindsight, at };
 		};
@@ -104,24 +138,34 @@ export default defineFacet((host) => {
 		let asking: Promise<void> = Promise.resolve();
 
 		const ask = async (id: ConversationId, isTold: boolean, context: Context): Promise<void> => {
-			const input = await newestInput(id, asked, context);
+			const { input, compacted } = await news(id, asked, context);
 			if (input === undefined) return;
 			asked = input.id;
 			const prompt = said(input).trim();
 			const memory = prompt === "" ? undefined : await here(conversationKey(id), context);
+			if (compacted) await memory?.hindsight.compacted(memory.at);
 			const memories = await memory?.hindsight.recall(prompt, memory.at);
 			if (memories !== undefined) told.set(isTold || told.has(FIRST) ? LATER : FIRST, memories);
 		};
 
-		const newestInput = async (id: ConversationId, after: EntryId | undefined, context: Context) => {
+		/** The newest input after entry `after`, and whether the context was compacted since the one before it. */
+		const news = async (id: ConversationId, after: EntryId | undefined, context: Context) => {
 			const conversation = await harness.value?.durable.conversation(id, context);
 			const query = after === undefined ? {} : { minEntryId: (after + 1) as EntryId };
+			let input: EntryRecord | undefined;
+			let compacted = false;
 			let page = await conversation?.entries(query, PAGE, undefined, context);
-			for (;;) {
-				const input = page?.items.find(({ kind }) => kind === INPUT_ENTRY);
-				if (input !== undefined || page?.next === undefined) return input;
+			while (page !== undefined) {
+				for (const entry of page.items) {
+					if (entry.kind === COMPACTION_ENTRY) compacted = true;
+					if (entry.kind !== INPUT_ENTRY) continue;
+					if (input !== undefined && after === undefined) return { input, compacted };
+					input ??= entry;
+				}
+				if (page.next === undefined) break;
 				page = await conversation?.entries(query, PAGE, page.next, context);
 			}
+			return { input, compacted };
 		};
 
 		const section = (key: string): PromptSection => ({

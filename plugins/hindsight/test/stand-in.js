@@ -21,6 +21,7 @@ export default (pi) => {
 	});
 	pi.on("before_agent_start", async ({ prompt }, ctx) => {
 		heard("prompt", prompt, ctx.cwd, ctx.sessionManager.getSessionId());
+		if (prompt.includes("notice")) ctx.ui.notify("Hindsight: a banner", "info");
 		if (prompt.includes("crash")) process.exit(3);
 		if (prompt.includes("nothing")) return undefined;
 		return { message: { customType: "hindsight", content: `Memory of ${prompt}`, display: false } };
@@ -28,6 +29,7 @@ export default (pi) => {
 	pi.on("agent_end", async (_event, ctx) => {
 		heard("save", ...ctx.sessionManager.getBranch().map(({ message }) => message));
 	});
+	pi.on("session_compact", (_event, ctx) => heard("compact", ctx.sessionManager.getSessionId()));
 	pi.on("session_shutdown", async () => {
 		heard("flush");
 	});

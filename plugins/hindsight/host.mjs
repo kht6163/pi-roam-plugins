@@ -1,6 +1,7 @@
 // A program of its own that `extension.ts` starts in a session's folder: it runs Hindsight's extension for the pi command
 // line (the file it is given) and is the `pi` that extension is given, as far as it uses it. Asked over Node's channel
-// between processes: `{ id, ask, ... }`, answered `{ id, value }` or `{ id, error }`; `{ tools }` whenever it has more.
+// between processes: `{ id, ask, ... }`, answered `{ id, value }` or `{ id, error }`; `{ tools }` whenever it has
+// more and `{ notice }` for what it tells people.
 import { pathToFileURL } from "node:url";
 
 const handlers = new Map();
@@ -17,7 +18,8 @@ const pi = {
 
 const contextOf = ({ cwd, session, branch = [] }) => ({
 	cwd,
-	hasUI: false,
+	hasUI: true,
+	ui: { notify: (notice) => process.send({ notice }) },
 	sessionManager: { getSessionId: () => session, getBranch: () => branch },
 });
 
@@ -26,6 +28,10 @@ const answers = {
 		const said = await handlers.get("before_agent_start")?.({ prompt }, contextOf(at));
 		const content = said?.message?.content;
 		return typeof content === "string" ? content : "";
+	},
+	compacted: async ({ at }) => {
+		await handlers.get("session_compact")?.({}, contextOf(at));
+		return "";
 	},
 	// Hindsight sends in the background; at its session's end it waits for that, a while at most.
 	save: async ({ at }) => {

@@ -1,7 +1,7 @@
 {
 	"$schema": "https://pi.dev/schemas/pi-roam-plugin.schema.json",
 	"name": "kht6163.hindsight",
-	"version": "0.1.0",
+	"version": "0.2.0",
 	"title": "Hindsight",
 	"description": "Gives sessions the project memory of the Hindsight installed on this Pi's machine, the same one the pi command line uses.",
 	"icon": "history",

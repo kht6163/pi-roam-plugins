@@ -20,11 +20,13 @@ type Answer = {
 	readonly value?: string;
 	readonly error?: string;
 	readonly tools?: readonly PiTool[];
+	readonly notice?: string;
 	readonly ready?: true;
 };
 
 type Ask =
 	| { readonly ask: "recall"; readonly prompt: string; readonly at: At }
+	| { readonly ask: "compacted"; readonly at: At }
 	| { readonly ask: "save"; readonly at: At }
 	| { readonly ask: "call"; readonly tool: string; readonly params: JsonValue; readonly at: At };
 
@@ -38,10 +40,16 @@ export class Extension {
 		this.#child = child;
 	}
 
-	/** Starts `host` with Hindsight's extension `file` in `folder`; `onTools` hears of its tools, first before it is ready. */
+	/**
+	 * Starts `host` with Hindsight's extension `file` in `folder`; `onTools` hears of its tools, first before it is ready,
+	 * `onNotice` of what it tells people.
+	 */
 	static async start(
 		{ host, file, folder }: { readonly host: string; readonly file: string; readonly folder: string },
-		onTools: (tools: readonly PiTool[]) => void,
+		{
+			onTools,
+			onNotice,
+		}: { readonly onTools: (tools: readonly PiTool[]) => void; readonly onNotice: (text: string) => void },
 	): Promise<Extension> {
 		const child = fork(host, [file], { cwd: folder, execArgv: [], stdio: ["ignore", "ignore", "pipe", "ipc"] });
 		const own = new Extension(child);
@@ -52,6 +60,7 @@ export class Extension {
 		});
 		child.on("message", (answer: Answer) => {
 			if (answer.tools !== undefined) onTools(answer.tools);
+			if (answer.notice !== undefined) onNotice(answer.notice);
 			if (answer.ready) ready.resolve();
 			if (answer.id !== undefined) own.#settle(answer.id, answer);
 		});
@@ -76,6 +85,11 @@ export class Extension {
 		return (await this.#ask({ ask: "recall", prompt, at })).trim() || undefined;
 	}
 
+	/** The agent's context was compacted: it is told anew what it was told before. */
+	async compacted(at: At): Promise<void> {
+		await this.#ask({ ask: "compacted", at });
+	}
+
 	/** Saves the session as `at` has it, and waits for that (Hindsight itself gives up after a while). */
 	async save(at: At): Promise<void> {
 		await this.#ask({ ask: "save", at });
@@ -88,6 +102,12 @@ export class Extension {
 	/** Ends the program. */
 	stop(): void {
 		if (this.#child.connected) this.#child.disconnect();
+	}
+
+	/** Ends the program once it answered what it was asked. */
+	async retire(): Promise<void> {
+		await Promise.allSettled([...this.#waiting.values()].map(({ promise }) => promise));
+		this.stop();
 	}
 
 	#ask(what: Ask): Promise<string> {

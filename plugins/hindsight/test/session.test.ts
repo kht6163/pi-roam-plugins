@@ -2,13 +2,14 @@
 // saved, and where there is no memory.
 import assert from "node:assert/strict";
 import { existsSync, readFileSync } from "node:fs";
-import { mkdir, mkdtemp, realpath, rm } from "node:fs/promises";
+import { mkdir, mkdtemp, realpath, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, it } from "node:test";
 import { fileURLToPath } from "node:url";
 import { BACKGROUND_CONTEXT as context, type KindName, until, Workspace, withTicks } from "@earendil-works/pi-roam/v1";
 import { ThisDevice } from "@earendil-works/pi-roam/v1/environments";
+import { INPUT_ENTRY } from "@earendil-works/pi-roam/v1/harness";
 import { OneThing } from "@earendil-works/pi-roam/v1/server";
 import {
 	owner,
@@ -19,9 +20,9 @@ import {
 	testServer,
 	within,
 } from "@earendil-works/pi-roam/v1/testing";
-import { fauxAssistantMessage, fauxToolCall } from "@earendil-works/pi-roam/v1/worker";
+import { fauxAssistantMessage, fauxToolCall, ROOT_CONVERSATION_ID } from "@earendil-works/pi-roam/v1/worker";
 
-import { HindsightKind } from "../contract.ts";
+import { HindsightKind, Notice } from "../contract.ts";
 
 const ROOT = fileURLToPath(new URL("../", import.meta.url));
 
@@ -41,10 +42,12 @@ beforeEach(async () => {
 	process.env.HINDSIGHT_PI_RUNTIME = fileURLToPath(new URL("stand-in.js", import.meta.url));
 	folder = await realpath(await mkdtemp(join(tmpdir(), "hindsight-")));
 	process.env.HEARD = join(folder, "heard");
+	process.env.HINDSIGHT_CONFIG = join(folder, "settings.json");
 	t = await testServer({ plugins: [ROOT, TEST_MODEL_PROVIDER], bases: "installed" }, context);
 });
 afterEach(async () => {
 	delete process.env.HINDSIGHT_PI_RUNTIME;
+	delete process.env.HINDSIGHT_CONFIG;
 	try {
 		await h?.close(context);
 	} finally {
@@ -63,6 +66,9 @@ async function open(where: string): Promise<void> {
 }
 
 const ask = async (text: string) => assert.equal((await h.ask(text, context)).status, "done");
+
+const main = async () => (await (await h.harness(context)).durable.conversation(ROOT_CONVERSATION_ID, context))!;
+const entries = async () => (await (await main()).entries({}, 100, undefined, context)).items;
 
 /** The save after a run's end comes a moment later. */
 async function saves(count: number): Promise<Said[][]> {
@@ -159,6 +165,46 @@ it("neither reads nor saves where it is disabled, and does again once enabled", 
 	await new Promise((resolve) => setTimeout(resolve, 500));
 	await ask("the plan");
 	assert.match(h.sections().get("hindsight")!, /the plan/);
+	assert.deepEqual(h.errors, []);
+});
+
+it("tells Hindsight of a compaction before the next input", async () => {
+	await open(folder);
+	// More than the newest 20,000 tokens, which a compaction keeps.
+	for (let more = 0; more < 2; more++) await ask(`the plan ${"word ".repeat(15_000)}`);
+	const { durable } = await h.harness(context);
+	await (await main()).compact(undefined, context);
+	await durable.waitForIdle(context);
+	await ask("go on");
+	await ask("and on");
+	// Pi Roam may compact by itself, too: each input after one, or after several, says so once.
+	const kinds = (await entries())
+		.map(({ kind }) => kind)
+		.filter((kind) => kind === INPUT_ENTRY || kind === "pi.compaction");
+	const inputsAfter = kinds.filter((kind, at) => kind === INPUT_ENTRY && kinds[at + 1] === "pi.compaction").length;
+	assert.ok(inputsAfter > 0, kinds.join());
+	assert.deepEqual(heard("compact"), Array(inputsAfter).fill([h.session]));
+	assert.deepEqual(h.errors, []);
+});
+
+it("shows people what Hindsight tells them, and the agent nothing of it", async () => {
+	await open(folder);
+	await ask("notice");
+	assert.deepEqual(
+		(await entries()).filter(({ kind }) => kind === Notice.kind).map(({ data, model }) => [data, model]),
+		[[{ text: "Hindsight: a banner" }, undefined]],
+	);
+	assert.deepEqual(h.errors, []);
+});
+
+it("starts Hindsight anew once its settings changed", async () => {
+	await open(folder);
+	await ask("the plan");
+	await writeFile(process.env.HINDSIGHT_CONFIG!, "{}");
+	await ask("a change");
+	await ask("another");
+	assert.equal(heard("start").length, 2);
+	assert.match(h.sections().get("hindsight_update")!, /another/);
 	assert.deepEqual(h.errors, []);
 });
 
