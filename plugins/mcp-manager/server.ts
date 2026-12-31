@@ -1,17 +1,13 @@
 import { randomUUID } from "node:crypto";
-import { readFile } from "node:fs/promises";
-import { pluginFile } from "@earendil-works/chord/plugins";
 import {
-	arr,
 	type Context,
 	type Ctx,
 	contribute,
 	defineFacet,
-	method,
-	obj,
 	type PiRoamPrincipal,
+	type Reference,
 	reportError,
-	str,
+	type ThingId,
 	until,
 	untilAborted,
 	Workspace,
@@ -22,33 +18,37 @@ import { type McpServerId, McpServerKind } from "@earendil-works/pi-roam/v1/mcp"
 import { admitOwner, makeThing, ServerRuntime, Things } from "@earendil-works/pi-roam/v1/server";
 import { CredentialFlows, CredentialSignIns } from "@earendil-works/pi-roam/v1/server/auth";
 import { type McpSignInSource, McpSignInSources } from "@earendil-works/pi-roam/v1/server/mcp";
-import { type Draft, Entry, FLOW, isAuthorization, McpManager, namedOf, type Saved } from "./contract.ts";
+import {
+	type DirectId,
+	DirectKind,
+	type Draft,
+	type Entry,
+	FLOW,
+	isAuthorization,
+	McpManager,
+	namedOf,
+	type Saved,
+} from "./contract.ts";
+import { DirectConnection, serveDirect } from "./direct.ts";
 import { type Files, filesIn, type Secrets } from "./files.ts";
 import { type Credential, signInFlow, source, sourceOf } from "./oauth.ts";
 import { mcpManager } from "./plugin.ts";
+import { Kept, Store } from "./store.ts";
 
-const Kept = mcpManager.document("servers", {
-	schema: obj({ servers: arr(Entry) }),
-	// Any change of `Entry` is a new version, or a Pi with servers refuses to load the plugin.
-	version: 3,
-	// 2: an address's `clientName` and a `signIn`; 3: `bearer`. All optional, and none had them.
-	migrate: (old) => old as { servers: Entry[] },
-	initial: () => ({ servers: [] }),
-	persist: true,
-	checkpointWhen: () => true,
-});
-
-const Store = mcpManager.local("store", {
-	version: 1,
-	params: {},
-	members: { servers: arr(Entry), put: method(Entry), drop: method(obj({ id: str() })) },
-});
-
-/** How Pi Roam reaches it: an address alone by itself, with a sign-in if it asks for one; all else by its script. */
-const transportOf = ({ id, transport, secrets }: Entry, files: Files) =>
-	transport.kind === "address" && secrets.length === 0
+/** How Pi Roam reaches it: an address by itself, with a sign-in if it asks for one; a program by its script. */
+const transportOf = ({ id, transport }: Entry, files: Files) =>
+	transport.kind === "address"
 		? ({ kind: "http", url: transport.url } as const)
 		: ({ kind: "stdio", ...files.startOf(id) } as const);
+
+/** Whose the server of an entry is: each session's own, Pi Roam's (signed in by itself or through a source), or ours. */
+const wayOf = ({ perSession, transport, direct }: Entry) =>
+	perSession ? "session" : namedOf(transport) !== undefined ? "named" : direct === true ? "direct" : "pi";
+
+const BY = { kind: "plugin", plugin: mcpManager.name } as const;
+
+const madeDirect = async (things: Reference<typeof Things>, { place, name }: Entry, context: Context) =>
+	(await makeThing(things, DirectKind, { workspace: place, name, input: {}, by: BY }, context)).thing;
 
 const NAMES = { program: /^[A-Za-z_][A-Za-z0-9_]*$/, address: /^[A-Za-z0-9!#$%&'*+.^_`|~-]+$/ };
 
@@ -99,6 +99,7 @@ const changed = (before: Entry, after: Entry, files: Files, as: AsPerson): Promi
 	});
 
 export default defineFacet((host) => {
+	serveDirect(host);
 	host.serve(Store, (_params, self) => {
 		const kept = self.document(Kept);
 		return {
@@ -144,8 +145,7 @@ export default defineFacet((host) => {
 				const { url } = namedOf(transport)!;
 				await until(sources, (all) => all.get(sourceOf(id))?.url() === url, context);
 				const input = { transport: { kind: "http" as const, url }, source: sourceOf(id) };
-				const by = { kind: "plugin", plugin: mcpManager.name } as const;
-				return (await makeThing(things, McpServerKind, { workspace: place, name, input, by }, context)).thing;
+				return (await makeThing(things, McpServerKind, { workspace: place, name, input, by: BY }, context)).thing;
 			};
 			/** The entry `id` with a `clientName`, which Pi Roam has a server of. */
 			const namedEntry = (id: string) => {
@@ -182,6 +182,9 @@ export default defineFacet((host) => {
 				const thing = before?.thing ?? null;
 				const next: Entry = { id, name, transport, place, perSession, secrets: Object.keys(secrets), thing };
 				if (transport.kind === "address" && hasBearer(secrets)) next.bearer = true;
+				if (transport.kind === "address" && next.secrets.length > 0) next.direct = true;
+				if (before?.replaces !== undefined) next.replaces = before.replaces;
+				const way = wayOf(next);
 				if (isSameSignIn && before?.signIn !== undefined) next.signIn = before.signIn;
 				const as = asPerson(context);
 				await files.keep(next, secrets);
@@ -192,19 +195,22 @@ export default defineFacet((host) => {
 					// Pi Roam's server stays the same one, and signed in, unless its tools go elsewhere.
 					if (
 						before?.place === place &&
-						!perSession &&
-						(named === undefined) === (namedBefore === undefined) &&
+						way !== "session" &&
+						way === wayOf(before) &&
 						(await isThere(before, context))
 					) {
 						if (before.name !== name) await things.rename({ thing: thing!, name }, context);
-						// One with a source goes where that is by itself.
-						if (named === undefined) await changed(before, next, files, as);
+						// The others go where their entry says by themselves.
+						if (way === "pi") await changed(before, next, files, as);
 					} else {
-						const after = perSession
-							? null
-							: named === undefined
-								? await made(next, files, as)
-								: await madeNamed(next, context);
+						const after =
+							way === "session"
+								? null
+								: way === "pi"
+									? await made(next, files, as)
+									: way === "named"
+										? await madeNamed(next, context)
+										: await madeDirect(things, next, context);
 						if (before !== undefined) await removed(before, context);
 						next.thing = after;
 					}
@@ -217,6 +223,11 @@ export default defineFacet((host) => {
 					throw error;
 				}
 				await store.put(next, context);
+				// Its headers may be other ones, which its entry doesn't say.
+				if (way === "direct")
+					await as(async (ctx) =>
+						(await ctx.get(DirectConnection, { thing: next.thing as DirectId })).reconnect(ctx),
+					);
 				return "saved";
 			};
 			return {
@@ -273,17 +284,39 @@ export default defineFacet((host) => {
 		self.contribute(McpSignInSources, sources);
 		self.contribute(CredentialFlows, [signInFlow(() => store.servers.value)]);
 	});
-	// The scripts name files of this version of Pi Roam and of this plugin: written anew at each start.
+	// The scripts are as this version of the plugin writes them: anew at each start.
 	contribute(host, mcpManager.id("scripts"), (self) => {
 		const store = self.get(Store, {});
+		const things = self.get(Things, {});
 		const runtime = self.registry(ServerRuntime);
+		/**
+		 * Up to 0.3.0 a program between Pi Roam and an address sent its headers: it is ours to connect to since. Pi may
+		 * stop in between: the next start goes on.
+		 */
+		const makeDirect = async (entry: Entry, context: Context) => {
+			let { replaces, ...now } = entry;
+			const { transport, secrets, thing, direct } = entry;
+			const isThere = async (one: ThingId) => (await things.nameOf({ thing: one }, context)) !== null;
+			if (transport.kind === "address" && secrets.length > 0 && direct !== true && thing !== null) {
+				// Removed in Pi Roam, it stays so.
+				if (!(await isThere(thing))) return;
+				replaces = thing;
+				now = { ...now, direct: true, thing: await madeDirect(things, entry, context) };
+				await store.put({ ...now, replaces }, context);
+			}
+			if (replaces === undefined) return;
+			if (await isThere(replaces)) await things.remove({ thing: replaces }, context);
+			await store.put(now, context);
+		};
 		self.onLive(async (ctx) => {
 			const files = filesIn(runtime.value.home);
 			try {
-				await files.prepare(await readFile(pluginFile("bridge.mjs"), "utf8"));
+				await files.prepare();
 				for (const entry of store.servers.value) await files.keep(entry, await files.secretsKept(entry.id));
+				for (const entry of store.servers.value) await makeDirect(entry, ctx);
 			} catch (error) {
-				reportError("kht6163.mcp: writing what starts the servers", error, ctx);
+				if (ctx.abortSignal?.aborted !== true)
+					reportError("kht6163.mcp: writing what starts the servers", error, ctx);
 			}
 			await untilAborted(ctx);
 		});

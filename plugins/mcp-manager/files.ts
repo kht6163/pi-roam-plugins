@@ -1,5 +1,5 @@
-// What starts a server that has secrets, in a folder of this user's alone: a script with them for each, which Pi Roam
-// runs by its path, so neither its settings nor its backups have them. And the machine's mcp.json, whose servers each
+// The secrets of each server, in a folder of this user's alone, and for a program the script that starts it with them,
+// which Pi Roam runs by its path, so neither its settings nor its backups have them. And the machine's mcp.json, whose servers each
 // session runs for itself.
 import { randomUUID } from "node:crypto";
 import { chmod, mkdir, readFile, realpath, rename, rm, writeFile } from "node:fs/promises";
@@ -8,6 +8,7 @@ import type { McpOAuthServerStore, McpOAuthState } from "@earendil-works/pi-roam
 import type { Entry, Transport } from "./contract.ts";
 
 export type Secrets = Readonly<Record<string, string>>;
+type Program = Extract<Transport, { kind: "program" }>;
 
 /** `text` as one word of a shell, its `${NAME}` (as mcp.json has them) taken from the environment. */
 export const shellWord = (text: string): string =>
@@ -16,23 +17,13 @@ export const shellWord = (text: string): string =>
 		.map((part, at) => (at % 2 === 1 ? `"${part}"` : part === "" ? "" : `'${part.replaceAll("'", `'\\''`)}'`))
 		.join("") || "''";
 
-/** The script that starts a server; `bridge`: the program between Pi Roam and an address. */
-export function script(transport: Transport, secrets: Secrets, { home, bridge }: { home: string; bridge: string }) {
+/** The script that starts a program. */
+export function script(program: Program, secrets: Secrets, home: string): string {
 	const lines = ["#!/bin/sh"];
 	const set = (name: string, word: string) => lines.push(`export ${name}=${word}`);
-	if (transport.kind === "address") {
-		set("MCP_BRIDGE_URL", shellWord(transport.url));
-		// By number: a header's name can't be a variable's.
-		Object.entries(secrets).forEach(([name, value], at) => {
-			set(`MCP_BRIDGE_NAME_${at}`, shellWord(name));
-			set(`MCP_BRIDGE_VALUE_${at}`, shellWord(value));
-		});
-		lines.push(`exec ${shellWord(process.execPath)} ${shellWord(bridge)}`);
-		return `${lines.join("\n")}\n`;
-	}
 	for (const [name, value] of Object.entries(secrets)) set(name, shellWord(value));
-	const words = transport.words.map((word) => shellWord(word.replace(/^~(?=\/)/, home)));
-	const folder = transport.folder.replace(/^~(?=\/|$)/, home);
+	const words = program.words.map((word) => shellWord(word.replace(/^~(?=\/)/, home)));
+	const folder = program.folder.replace(/^~(?=\/|$)/, home);
 	if (folder !== "") lines.push(`cd ${shellWord(folder)} || exit 1`);
 	lines.push(
 		// Pi may have been started without a terminal, and so without what the login shell adds.
@@ -83,7 +74,6 @@ export function filesIn(home: string) {
 	const scriptOf = (id: string) => join(folder, `${id}.sh`);
 	const secretsOf = (id: string) => join(folder, `${id}.json`);
 	const signInFile = (id: string) => join(folder, `${id}.oauth.json`);
-	const bridge = join(folder, "bridge.mjs");
 	const machineFile = join(home, ".config/pi/mcp.json");
 	/** The program Pi Roam starts for server `id`. */
 	const startOf = (id: string) => ({ command: "/bin/sh", args: [scriptOf(id)] });
@@ -98,11 +88,11 @@ export function filesIn(home: string) {
 	return {
 		startOf,
 
-		/** Has the bridge there, `text` as this version of the plugin has it. */
-		async prepare(text: string): Promise<void> {
+		async prepare(): Promise<void> {
 			await mkdir(folder, { recursive: true, mode: 0o700 });
 			await chmod(folder, 0o700);
-			await write(bridge, text);
+			// What sent the headers up to 0.3.0.
+			await rm(join(folder, "bridge.mjs"), { force: true });
 		},
 
 		async secretsKept(id: string): Promise<Secrets> {
@@ -111,7 +101,8 @@ export function filesIn(home: string) {
 
 		async keep({ id, transport }: Pick<Entry, "id" | "transport">, secrets: Secrets): Promise<void> {
 			await write(secretsOf(id), JSON.stringify(secrets));
-			await write(scriptOf(id), script(transport, secrets, { home, bridge }));
+			if (transport.kind === "program") await write(scriptOf(id), script(transport, secrets, home));
+			else await rm(scriptOf(id), { force: true });
 		},
 
 		async forget(id: string): Promise<void> {

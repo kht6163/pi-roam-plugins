@@ -58,6 +58,7 @@ Node.js 26.15.1 이상이 필요합니다.
 
 ```sh
 npm install --ignore-scripts
+npm install --ignore-scripts --prefix plugins/mcp-manager
 npm run format
 npm run check
 npm test

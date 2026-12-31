@@ -3,6 +3,8 @@ import { createServer, type IncomingHttpHeaders } from "node:http";
 import type { AddressInfo } from "node:net";
 
 export async function httpServer(key: string) {
+	/** Where `/moved` sends to. */
+	const elsewhere = { at: "/mcp" };
 	const asked: {
 		readonly method: string | undefined;
 		readonly said: string | undefined;
@@ -14,7 +16,7 @@ export async function httpServer(key: string) {
 		const message = text === "" ? undefined : JSON.parse(text);
 		asked.push({ method: request.method, said: message?.method, headers: request.headers });
 		if (request.url === "/moved") {
-			response.writeHead(307, { location: "/mcp" }).end();
+			response.writeHead(307, { location: elsewhere.at }).end();
 			return;
 		}
 		if (request.headers["x-key"] !== key) {
@@ -36,6 +38,7 @@ export async function httpServer(key: string) {
 				serverInfo: { name: "http", version: "1" },
 			},
 			"tools/list": { tools: [{ name: "ask", inputSchema: { type: "object" } }] },
+			"tools/call": { content: [{ type: "text", text: `team ${request.headers["x-team"]}` }] },
 		};
 		const answer = JSON.stringify({ jsonrpc: "2.0", id: message.id, result: results[message.method] ?? {} });
 		if (message.method === "initialize")
@@ -46,6 +49,7 @@ export async function httpServer(key: string) {
 	return {
 		origin: `http://127.0.0.1:${(server.address() as AddressInfo).port}`,
 		asked,
+		elsewhere,
 		close: () => {
 			server.closeAllConnections();
 			server.close();

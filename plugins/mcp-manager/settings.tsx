@@ -4,7 +4,7 @@ import { Stack } from "@earendil-works/elanor-react";
 import { type Context, PI_WORKSPACE, type ThingId, type WorkspaceId } from "@earendil-works/pi-roam/v1";
 import type { FlowName } from "@earendil-works/pi-roam/v1/auth";
 import { Project } from "@earendil-works/pi-roam/v1/coding";
-import { type McpServerId, McpServerKind } from "@earendil-works/pi-roam/v1/mcp";
+import { type McpServerId, McpServerKind, type McpStatus } from "@earendil-works/pi-roam/v1/mcp";
 import {
 	ActionRow,
 	AddIcon,
@@ -29,7 +29,7 @@ import {
 } from "@earendil-works/pi-roam/v1/web";
 import { SignInForm } from "@earendil-works/pi-roam/v1/web/auth";
 import { useMemo, useState } from "react";
-import { type Entry, FLOW, McpManager, namedOf } from "./contract.ts";
+import { type DirectId, DirectKind, type Entry, FLOW, McpManager, namedOf } from "./contract.ts";
 import { FIGMA, FRESH, type Place, ServerForm } from "./form.tsx";
 import { messages } from "./messages.ts";
 import { Paste } from "./paste.tsx";
@@ -106,8 +106,9 @@ function Servers({ held }: { readonly held: HeldManager }) {
 			<Stack align="stretch" gap="small">
 				{servers.length === 0 ? <RowNote>{t("empty")}</RowNote> : null}
 				<RowList>
-					{servers.map(({ id, name, thing, place }) => (
+					{servers.map(({ id, name, thing, place, direct }) => (
 						<ServerRow
+							isDirect={direct === true}
 							key={id}
 							label={
 								place === everywhere ? name : `${name} · ${places.find(({ value }) => value === place)?.label}`
@@ -198,25 +199,44 @@ function Servers({ held }: { readonly held: HeldManager }) {
 
 type RowProps = { readonly label: string; readonly workspace: WorkspaceId; readonly onChoose: () => void };
 
-function ServerRow({ thing, ...row }: RowProps & { readonly thing: ThingId | null }) {
+function ServerRow({
+	thing,
+	isDirect = false,
+	...row
+}: RowProps & { readonly thing: ThingId | null; readonly isDirect?: boolean }) {
 	const { t } = useMessages(messages);
 	return thing === null ? (
 		<ValueRow label={row.label} onChoose={row.onChoose} value={t("perSessionValue")} />
+	) : isDirect ? (
+		<DirectRow {...row} thing={thing as DirectId} />
 	) : (
 		<ConnectedRow {...row} thing={thing as McpServerId} />
 	);
 }
 
 function ConnectedRow({ label, workspace, thing, onChoose }: RowProps & { readonly thing: McpServerId }) {
-	const { t } = useMessages(messages);
 	const hold = useHeld(McpServerKind.contract, { workspace, thing }, ["status", "tools"]);
-	const value = () => {
-		if (hold.kind === "loading") return "";
-		if (hold.kind !== "ready") return t("gone");
-		const { status, tools } = hold.held.data;
-		return status.kind === "connected" ? t("connected", tools.length) : t(status.kind);
-	};
-	return <ValueRow label={label} onChoose={onChoose} value={value()} />;
+	return <ValueRow label={label} onChoose={onChoose} value={useStatusText(hold)} />;
+}
+
+function DirectRow({ label, workspace, thing, onChoose }: RowProps & { readonly thing: DirectId }) {
+	const hold = useHeld(DirectKind.contract, { workspace, thing }, ["status", "tools"]);
+	return <ValueRow label={label} onChoose={onChoose} value={useStatusText(hold)} />;
+}
+
+type StatusHold =
+	| {
+			readonly kind: "ready";
+			readonly held: { readonly data: { readonly status: McpStatus; readonly tools: readonly unknown[] } };
+	  }
+	| { readonly kind: "loading" | "denied" | "failed" | "ended" | "unavailable" };
+
+function useStatusText(hold: StatusHold): string {
+	const { t } = useMessages(messages);
+	if (hold.kind === "loading") return "";
+	if (hold.kind !== "ready") return t("gone");
+	const { status, tools } = hold.held.data;
+	return status.kind === "connected" ? t("connected", tools.length) : t(status.kind);
 }
 
 /** The sign-in of a server with a name of its own for Pi, which Pi Roam's settings of it leave to this plugin. */
@@ -266,7 +286,7 @@ function OneServer({
 	const { t } = useMessages(messages);
 	const action = useAction(held);
 	const [asked, setAsked] = useState(false);
-	const isScripted = entry.thing !== null && (entry.transport.kind === "program" || entry.secrets.length > 0);
+	const isScripted = entry.thing !== null && entry.transport.kind === "program";
 	const remove = async () => {
 		if (!asked) {
 			setAsked(true);
@@ -292,6 +312,12 @@ function OneServer({
 			{namedOf(entry.transport) === undefined || entry.thing === null ? null : (
 				<SignIn entry={entry} held={held} thing={entry.thing} />
 			)}
+			{entry.direct === true && entry.transport.kind === "address" ? (
+				<RowList>
+					<ValueRow data={{ "data-mcp-url": "" }} label={t("address")} value={entry.transport.url} />
+					<ValueRow data={{ "data-mcp-headers": "" }} label={t("headers")} value={entry.secrets.join(", ")} />
+				</RowList>
+			) : null}
 			{isScripted ? <RowNote>{t("scripted")}</RowNote> : null}
 			{entry.thing === null ? (
 				<RowList>

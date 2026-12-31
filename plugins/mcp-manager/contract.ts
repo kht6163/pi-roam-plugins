@@ -1,10 +1,14 @@
 // The MCP servers typed in here. Pi Roam's own MCP servers do the rest (the connection, the sign-in, the tools): each
-// one here is such a server, or an entry of the machine's mcp.json where every session is to run its own. Data only:
-// every facet imports it.
+// one here is such a server, or an entry of the machine's mcp.json where every session is to run its own. An address
+// with headers is a `DirectKind` instead, which this plugin connects to. Data only: every facet imports it.
 import {
+	admin,
 	arr,
 	bool,
+	editor,
+	type IdOf,
 	lit,
+	map,
 	method,
 	nul,
 	obj,
@@ -15,9 +19,13 @@ import {
 	str,
 	ThingId,
 	union,
+	unknown,
+	viewer,
 	WorkspaceId,
 } from "@earendil-works/pi-roam/v1";
 import { AttemptId } from "@earendil-works/pi-roam/v1/auth";
+import { McpStatus, McpTool, McpToolCall } from "@earendil-works/pi-roam/v1/mcp";
+import { messages } from "./messages.ts";
 import { mcpManager } from "./plugin.ts";
 
 /** What its tools' names start with, `mcp__<name>__`, so no more than such a name may have. */
@@ -48,6 +56,36 @@ export const isAuthorization = (name: string): boolean => name.toLowerCase() ===
 /** The name of that sign-in's flow. */
 export const FLOW = mcpManager.id("oauth");
 
+/** An address with a bearer token or headers; its entry says which. Only this plugin makes one. */
+export const DirectKind = mcpManager.thing("direct", {
+	version: 1,
+	state: {
+		status: McpStatus,
+		tools: arr(McpTool),
+		inputSchemas: map(unknown()),
+		outputSchemas: map(unknown()),
+		instructions: str(),
+	},
+	methods: { reconnect: method(undefined, nul()), call: method(McpToolCall, unknown()) },
+	ticks: {
+		read: { label: messages.message("tickRead"), gives: ["status", "tools"], atLeast: viewer },
+		use: {
+			label: messages.message("tickUse"),
+			for: "agents",
+			gives: ["read", "inputSchemas", "outputSchemas", "instructions", "call"],
+			atLeast: viewer,
+		},
+		edit: {
+			label: messages.message("tickEdit"),
+			gives: ["read", "reconnect"],
+			atLeast: { people: editor, agents: admin },
+		},
+	},
+	input: obj({}),
+});
+export type DirectId = IdOf<typeof DirectKind>;
+export const DirectId = str<DirectId>();
+
 /** What a server is in both directions. */
 const COMMON = {
 	name: Name,
@@ -65,8 +103,12 @@ export const Entry = obj({
 	secrets: arr(str()),
 	/** Its `Authorization` header is `Bearer` and a token, which the form has a field for; absent: it isn't, or none. */
 	bearer: opt(bool()),
-	/** Pi Roam's server; `null`: each session has its own. */
+	/** Pi Roam's server, or with `direct` this plugin's own; `null`: each session has its own. */
 	thing: union([ThingId, nul()]),
+	/** Its `thing` is a `DirectKind`: an address with headers. */
+	direct: opt(bool()),
+	/** Pi Roam's server that `thing` took the place of, until that one is removed. */
+	replaces: opt(ThingId),
 	/** The sign-in kept for an address with a `clientName`, by its attempt; absent: none. */
 	signIn: opt(AttemptId),
 });

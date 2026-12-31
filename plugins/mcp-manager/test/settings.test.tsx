@@ -104,6 +104,11 @@ it("adds a program with a secret, shows its tools, keeps the secret and deletes 
 	await screen.findByText(/A name is used twice/);
 	await fill("data-mcp-secret-name", "X-Team");
 	await user.click(button("data-mcp-form-save"));
+	// It says its address and headers, and no program.
+	await waitFor(() => assert.match(one("[data-mcp-url]")?.textContent ?? "", /http:\/\/127\.0\.0\.1:1\/mcp/));
+	assert.match(one("[data-mcp-headers]")!.textContent!, /Authorization, X-Key, X-Team/);
+	await screen.findByText(/can't connect to the server/);
+	assert.ok(!/\/bin\/sh|Program on/.test(document.body.textContent!));
 	await press("Edit");
 	await waitFor(() => assert.equal(input("data-mcp-token").placeholder, "Kept"));
 	assert.equal(input("data-mcp-token").value, "");

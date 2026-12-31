@@ -32,7 +32,7 @@ import {
 	within,
 } from "@earendil-works/pi-roam/v1/testing";
 import { fauxAssistantMessage, fauxToolCall } from "@earendil-works/pi-roam/v1/worker";
-import { type Draft, type Entry, McpManager } from "../contract.ts";
+import { type DirectId, DirectKind, type Draft, type Entry, McpManager } from "../contract.ts";
 import { httpServer } from "./http.ts";
 import { oauthServer } from "./oauth-server.ts";
 
@@ -96,7 +96,11 @@ const remove = (id: string) => asOwner(async (ctx) => (await ctx.get(McpManager,
 const toolsOf = (entry: Entry) =>
 	asOwner(async (ctx) => {
 		const thing = entry.thing as McpServerId;
-		const server = await ctx.get(McpServerKind.contract, { workspace: entry.place, thing });
+		const at = { workspace: entry.place, thing };
+		const server =
+			entry.direct === true
+				? await ctx.get(DirectKind.contract, { ...at, thing: entry.thing as DirectId })
+				: await ctx.get(McpServerKind.contract, at);
 		const soon = within("the server to connect", ctx);
 		await until(server.status!, ({ kind }) => kind === "connected", soon);
 		return (await until(server.tools!, (tools) => tools.length > 0, soon)).map(({ name }) => name);
@@ -107,22 +111,18 @@ async function session(): Promise<TestHarness> {
 		const { thing } = await ctx.get(OneThing, { kind: ThisDevice.name as KindName });
 		return until(thing, (id) => id !== "", within("this device", ctx));
 	}, context);
-	const h = await testHarness(t, { plugins: PI, location: { machine, folder } as never }, context);
+	const h = await testHarness(t, { plugins: [...PI, ROOT], location: { machine, folder } as never }, context);
 	harnesses.push(h);
 	return h;
 }
 
-/** What tool `who` of server `name` answers the agent of `h`, once it is what `until` wants. */
-async function who(h: TestHarness, name: string, wanted = /^\d+ /): Promise<string> {
+/** What `tool` of server `name` answers the agent of `h`, once it is what `wanted` wants. */
+async function answer(h: TestHarness, name: string, tool: string, wanted: RegExp): Promise<string> {
 	let text = "";
 	for (let tries = 0; tries < 20 && !wanted.test(text); tries++) {
+		const code = `return (await tools.mcp__${name}__${tool}({})).content[0].text;`;
 		h.respond([
-			fauxAssistantMessage(
-				[fauxToolCall("codemode", { code: `return (await tools.mcp__${name}__who({})).content[0].text;` })],
-				{
-					stopReason: "toolUse",
-				},
-			),
+			fauxAssistantMessage([fauxToolCall("codemode", { code })], { stopReason: "toolUse" }),
 			fauxAssistantMessage("Done."),
 		]);
 		await h.ask("Who?", context);
@@ -132,6 +132,7 @@ async function who(h: TestHarness, name: string, wanted = /^\d+ /): Promise<stri
 	assert.match(text, wanted);
 	return text;
 }
+const who = (h: TestHarness, name: string, wanted = /^\d+ /) => answer(h, name, "who", wanted);
 
 const under = async (path: string): Promise<string> => {
 	const names = await readdir(path, { recursive: true, withFileTypes: true });
@@ -175,7 +176,7 @@ it("keeps what isn't typed anew, and starts the program with what is", async () 
 	await who(h, "renamed", /two$/);
 	await remove(id);
 	assert.deepEqual(await servers(), []);
-	assert.deepEqual(await readdir(join(t.home, ".config/kht6163-mcp")), ["bridge.mjs"]);
+	assert.deepEqual(await readdir(join(t.home, ".config/kht6163-mcp")), []);
 });
 
 it("runs one for each session through the machine's mcp.json, and leaves the rest of it alone", async (test) => {
@@ -208,36 +209,80 @@ it("runs one for each session through the machine's mcp.json, and leaves the res
 	assert.equal(await readFile(file, "utf8"), "{ broken");
 });
 
-it("reaches an address with a key through the bridge, and one without as Pi Roam does", async () => {
+it("connects to an address with a token and headers itself, and leaves one without to Pi Roam", async () => {
 	const http = await httpServer("right");
 	try {
 		const transport = { kind: "address", url: `${http.origin}/mcp` } as const;
-		assert.equal(await save({ name: "web", transport, secrets: [{ name: "X-Key", value: "right" }] }), "saved");
-		assert.deepEqual(await toolsOf((await servers())[0]!), ["ask"]);
-		// A token and as many headers as there are, each kept unless typed anew.
-		const [{ id, bearer }] = (await servers()) as [Entry];
-		assert.equal(bearer, undefined);
 		const token = { name: "Authorization", value: "Bearer t0ken" };
-		const more = [{ name: "X-Key" }, { name: "X-Team", value: "one" }];
-		assert.equal(await save({ id, name: "web", transport, secrets: [token, ...more] }), "saved");
-		assert.equal((await servers())[0]!.bearer, true);
+		const key = { name: "X-Key", value: "right" };
+		const secrets = [token, key, { name: "X-Team", value: "one" }];
+		assert.equal(await save({ name: "web", transport, secrets }), "saved");
+		const [{ id, thing, bearer, direct }] = (await servers()) as [Entry];
+		assert.deepEqual([bearer, direct], [true, true]);
+		assert.deepEqual(await toolsOf((await servers())[0]!), ["ask"]);
+		const h = await session();
+		await answer(h, "web", "ask", /^team one$/);
+		assert.ok(http.asked.every(({ headers }) => headers.authorization === "Bearer t0ken"));
+		assert.ok(http.asked.every(({ headers }) => headers["x-key"] === "right"));
+		// No program starts for it.
+		assert.deepEqual(await readdir(join(t.home, ".config/kht6163-mcp")), [`${id}.json`]);
+		assert.ok(!(await under(t.dataDir)).includes("t0ken"));
+
+		// Each is kept unless typed anew, and the session goes on with what is.
 		const names = [{ name: "Authorization" }, { name: "X-Key" }, { name: "X-Team", value: "two" }];
 		assert.equal(await save({ id, name: "web", transport, secrets: names }), "saved");
-		assert.equal((await servers())[0]!.bearer, true);
-		assert.deepEqual(await toolsOf((await servers())[0]!), ["ask"]);
-		const { headers } = http.asked.find((each) => each.headers["x-team"] === "two")!;
-		assert.deepEqual([headers.authorization, headers["x-key"]], ["Bearer t0ken", "right"]);
+		assert.equal((await servers())[0]!.thing, thing);
+		await answer(h, "web", "ask", /^team two$/);
+		assert.equal(http.asked.at(-1)!.headers.authorization, "Bearer t0ken");
 		const twice = [...names, { name: "authorization", value: "x" }];
 		assert.equal(await save({ id, name: "web", transport, secrets: twice }), "badSecret");
-		assert.equal(await save({ name: "plain", transport, secrets: [] }), "saved");
-		const plain = (await servers()).find(({ name }) => name === "plain")!;
+
+		// Without any it is Pi Roam's, and with one ours again.
+		assert.equal(await save({ id, name: "web", transport, secrets: [] }), "saved");
+		const [plain] = (await servers()) as [Entry];
+		assert.equal(plain.direct, undefined);
 		const kept = await asOwner(async (ctx) => {
 			const server = await ctx.get(McpServerKind.contract, { workspace: place, thing: plain.thing as McpServerId });
 			return until(server.transport!, () => true, ctx);
 		});
 		assert.equal(kept?.kind, "http");
+		assert.equal(await save({ id, name: "web", transport, secrets: [key] }), "saved");
+		assert.deepEqual(await toolsOf((await servers())[0]!), ["ask"]);
+		await remove(id);
+		assert.deepEqual(await servers(), []);
 	} finally {
 		http.close();
+	}
+});
+
+it("says that a key is refused, and takes none along to another origin", async () => {
+	const [http, other] = [await httpServer("right"), await httpServer("right")];
+	try {
+		const failed = (entry: Entry) =>
+			asOwner(async (ctx) => {
+				const at = { workspace: entry.place, thing: entry.thing as DirectId };
+				const { status } = await ctx.get(DirectKind.contract, at);
+				const now = await until(status!, ({ kind }) => kind === "failed", within("it to fail", ctx));
+				return now.kind === "failed" ? now.problem : undefined;
+			});
+		const draft = (path: string, value: string) => ({
+			name: "web",
+			transport: { kind: "address" as const, url: `${http.origin}${path}` },
+			secrets: [{ name: "X-Key", value }],
+		});
+		assert.equal(await save(draft("/mcp", "wr0ng-key")), "saved");
+		const [entry] = (await servers()) as [Entry];
+		const refusal = await failed(entry);
+		assert.equal(refusal?.message.key, "refusedKey");
+		assert.ok(!JSON.stringify(refusal).includes("wr0ng-key"));
+
+		http.elsewhere.at = `${other.origin}/mcp`;
+		assert.equal(await save({ id: entry.id, ...draft("/moved", "right") }), "saved");
+		assert.equal((await failed(entry))?.message.key, "httpStatus");
+		assert.equal(other.asked.length, 0);
+	} finally {
+		http.close();
+		other.close();
 	}
 });
 
@@ -319,7 +364,7 @@ it("signs in under the name given, renews it, and drops it with the address", as
 		});
 		assert.equal(source, null);
 		await remove(id);
-		assert.deepEqual(await readdir(join(t.home, ".config/kht6163-mcp")), ["bridge.mjs"]);
+		assert.deepEqual(await readdir(join(t.home, ".config/kht6163-mcp")), []);
 	} finally {
 		oauth.close();
 	}
