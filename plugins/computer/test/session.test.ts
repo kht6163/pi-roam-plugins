@@ -110,10 +110,20 @@ it("runs calls made at once one after the other, also after one that failed", as
 	assert.match(said, /computer: nothing/);
 });
 
-it("offers nothing with a driver that is too old", async () => {
-	const own = await open("0.22.1");
-	own.respond([fauxAssistantMessage("Hello.")]);
-	assert.equal((await own.ask("hello", context)).status, "done");
-	assert.equal(own.sections().get("computer_use"), undefined);
-	assert.equal(heard("start").length, 0);
-});
+for (const [what, prepare] of Object.entries({
+	"a driver that is too old": () => {},
+	"no driver": () => {
+		process.env.CUA_DRIVER_PATH = join(folder, "none");
+	},
+}))
+	it(`has the agent point to the settings with ${what}`, async () => {
+		prepare();
+		const own = await open("0.22.1");
+		own.respond([call("apps", {}), fauxAssistantMessage("Hello.")]);
+		assert.equal((await own.ask("hello", context)).status, "done");
+		const section = own.sections().get("computer_use") ?? "";
+		assert.match(section, /isn't installed there or is older than 0\.89\.0/);
+		assert.match(section, /"Computer use" in Pi's Global settings/);
+		assert.doesNotMatch(section, /act on the real computer/);
+		assert.equal(heard("start").length, 0);
+	});

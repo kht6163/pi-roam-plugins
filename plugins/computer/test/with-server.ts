@@ -8,7 +8,7 @@ export const server = async () => {
 	const heard = join(await mkdtemp(join(tmpdir(), "computer-")), "heard");
 	const installer = `${heard}.sh`;
 	await writeFile(`${heard}.version`, "0.22.1");
-	await writeFile(installer, `printf 0.89.0 > "$HEARD.version"`);
+	await writeFile(installer, `sleep 1; printf 0.89.0 > "$HEARD.version"`);
 	return {
 		env: {
 			HEARD: heard,

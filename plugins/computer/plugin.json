@@ -1,7 +1,7 @@
 {
 	"$schema": "https://pi.dev/schemas/pi-roam-plugin.schema.json",
 	"name": "kht6163.computer",
-	"version": "0.1.1",
+	"version": "0.1.2",
 	"title": "Computer use",
 	"description": "Lets agents use the apps and browsers of this Pi's machine through Cua Driver, in the background.",
 	"icon": "computer",

@@ -40,24 +40,38 @@ export default defineFacet((host) => {
 			driver.set(found.driver);
 			status.set(found.status);
 		};
+		let isOver = false;
 		self.onLive(async (ctx) => {
-			for (;;) {
-				// Replaced this very moment: the next look sees it.
-				await refresh().catch(() => {});
-				await sleep(LOOK_EVERY_MS, ctx);
+			try {
+				for (;;) {
+					// Replaced this very moment: the next look sees it.
+					await refresh().catch(() => {});
+					await sleep(LOOK_EVERY_MS, ctx);
+				}
+			} finally {
+				isOver = true;
 			}
 		});
+		const run = async (work: () => Promise<void>) => {
+			let why = "";
+			try {
+				await work();
+			} catch (error) {
+				why = whyOf(error);
+			}
+			// The plugin was reloaded meanwhile: what comes after it looks for itself.
+			if (isOver) return;
+			stamp = undefined;
+			await refresh().catch(() => {});
+			if (isOver) return;
+			problem.set(why);
+			doing.set("nothing");
+		};
 		const start = (what: Doing, work: () => Promise<void>) => {
 			if (doing.value !== "nothing") return null;
 			doing.set(what);
 			problem.set("");
-			void work()
-				.then(() => {
-					stamp = undefined;
-					return refresh();
-				})
-				.catch((error: unknown) => problem.set(whyOf(error)))
-				.finally(() => doing.set("nothing"));
+			void run(work);
 			return null;
 		};
 		return {

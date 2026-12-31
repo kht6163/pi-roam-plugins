@@ -17,8 +17,19 @@ it("updates a driver that is too old", async () => {
 	assert.equal(button("install")!.textContent, "Update");
 	assert.equal(button("allow"), null);
 	await page.user.click(button("install")!);
-	await waitFor(() => assert.equal(button("install")!.getAttribute("aria-busy") === "true", false));
+	const isBusy = () => button("install")!.getAttribute("aria-busy") === "true";
+	await waitFor(() => assert.ok(isBusy()));
+	await waitFor(() => assert.ok(!isBusy()), { timeout: 10_000 });
 	assert.equal(page.screen.queryByText(/didn't work/), null);
+});
+
+it("leaves an installation alone that outlives the plugin", async () => {
+	const page = await componentPage({ as: "owner" });
+	page.render(<ComputerSettings held={held({ kind: "missing" })} />);
+	await waitFor(() => assert.ok(button("install")));
+	await page.user.click(button("install")!);
+	// The server ends with this test: an error after it fails the file.
+	await waitFor(() => assert.equal(button("install")!.getAttribute("aria-busy"), "true"));
 });
 
 it("has macOS ask for the permissions, and sees them granted", async () => {
