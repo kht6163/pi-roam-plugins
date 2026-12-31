@@ -1,0 +1,43 @@
+import { askPlugin } from "./plugin.ts";
+
+export const messages = askPlugin.messages({
+	en: {
+		title: "Questions",
+		tickRead: "See whether agents ask here",
+		tickUse: "Ask people questions",
+		tickEdit: "Manage",
+		note: "Agents ask up to four questions at once, with options to pick from, and wait for the answer. Writing a message instead answers, too.",
+		instead: "While this is on, Pi's own ask tool is hidden from the agents.",
+		hidden: "Disabled here: agents here and below ask with Pi's own tool.",
+		count: (count: number) => `${count} questions`,
+		askedTimes: (count: number, place: "first" | "later") =>
+			`${place === "first" ? "Asked" : "asked"} you ${count === 1 ? "once" : `${count} times`}`,
+		asked: "Asked questions",
+		asking: "Waiting for your answers",
+		several: "Pick any that apply",
+		own: "In your own words",
+		answer: "Answer",
+		decline: "Skip",
+		missing: "Answer every question first.",
+		failed: "Your answer wasn't sent. Try again.",
+	},
+	ko: {
+		title: "질문",
+		tickRead: "질문 설정 보기",
+		tickUse: "사용자에게 질문하기",
+		tickEdit: "관리",
+		note: "에이전트가 선택지가 있는 질문을 한 번에 네 개까지 묻고, 답을 기다립니다. 고르는 대신 채팅에 글을 써도 답이 됩니다.",
+		instead: "켜져 있는 동안 Pi의 기본 질문 도구는 에이전트에게 보이지 않습니다.",
+		hidden: "여기서 비활성화됨: 여기와 그 아래 에이전트는 Pi의 기본 도구로 질문합니다.",
+		count: (count: number) => `질문 ${count}개`,
+		askedTimes: (count: number, _place: "first" | "later") => `질문 ${count}번 함`,
+		asked: "질문함",
+		asking: "답을 기다리는 중",
+		several: "여러 개 고를 수 있음",
+		own: "직접 입력",
+		answer: "답하기",
+		decline: "건너뛰기",
+		missing: "모든 질문에 답해 주세요.",
+		failed: "답을 보내지 못했습니다. 다시 시도해 주세요.",
+	},
+});

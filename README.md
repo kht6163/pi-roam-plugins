@@ -14,6 +14,7 @@
 | [Session messages](plugins/messages/README.md) (`kht6163.messages`) | 에이전트가 다른 세션을 이름이나 프로젝트로 찾아 메시지를 보내고 답을 받습니다. |
 | [Global AGENTS.md](plugins/agents-md/README.md) (`kht6163.agentsmd`) | 모든 세션이 받는 전역 `AGENTS.md`를 설정 화면에서 보고 고칩니다. |
 | [Computer use](plugins/computer/README.md) (`kht6163.computer`) | 에이전트가 Cua Driver로 이 컴퓨터의 앱과 브라우저를 백그라운드에서 씁니다. |
+| [Questions](plugins/ask/README.md) (`kht6163.ask`) | 에이전트가 선택지와 설명이 있는 질문을 한 번에 여러 개 묻고 답을 기다립니다. |
 
 ## 설치
 
@@ -37,7 +38,7 @@ pi-roam plugin install git:github.com/kht6163/pi-roam-plugins
 특정 버전에 고정하려면 주소 뒤에 태그를 붙입니다.
 
 ```text
-git:github.com/kht6163/pi-roam-plugins@v0.21.1
+git:github.com/kht6163/pi-roam-plugins@v0.22.0
 ```
 
 > [!NOTE]

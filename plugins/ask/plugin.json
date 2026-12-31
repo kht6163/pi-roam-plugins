@@ -1,0 +1,9 @@
+{
+	"$schema": "https://pi.dev/schemas/pi-roam-plugin.schema.json",
+	"name": "kht6163.ask",
+	"version": "0.1.0",
+	"title": "Questions",
+	"description": "Agents ask a few questions at once, with explained options, and wait for the answer. Takes the place of Pi's own ask tool.",
+	"icon": "chat_bubble",
+	"requires": ["pi.harness"]
+}
