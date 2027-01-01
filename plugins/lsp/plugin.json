@@ -1,0 +1,9 @@
+{
+	"$schema": "https://pi.dev/schemas/pi-roam-plugin.schema.json",
+	"name": "kht6163.lsp",
+	"version": "0.1.0",
+	"title": "Code intelligence",
+	"description": "Language servers for the agents: errors right after an edit, definitions, references, symbols and renames.",
+	"icon": "code",
+	"requires": ["pi.harness", "pi.environments"]
+}

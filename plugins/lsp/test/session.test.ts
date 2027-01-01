@@ -1,0 +1,208 @@
+// The tools and the check in a session's worker: with TypeScript's own server, and a stand-in that tells errors by
+// itself as most others do.
+import assert from "node:assert/strict";
+import { chmod, mkdir, mkdtemp, readFile, realpath, rm, symlink, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { dirname, join } from "node:path";
+import { afterEach, beforeEach, it } from "node:test";
+import { fileURLToPath } from "node:url";
+import {
+	type Ctx,
+	BACKGROUND_CONTEXT as context,
+	idOf,
+	type KindName,
+	PI_WORKSPACE,
+	type PiRoamPrincipal,
+	ThingsList,
+	until,
+	withTicks,
+} from "@earendil-works/pi-roam/v1";
+import { ThisDevice } from "@earendil-works/pi-roam/v1/environments";
+import { OneThing } from "@earendil-works/pi-roam/v1/server";
+import {
+	builtInPlugin,
+	owner,
+	TEST_MODEL_PROVIDER,
+	type TestHarness,
+	type TestServer,
+	testHarness,
+	testServer,
+	within,
+} from "@earendil-works/pi-roam/v1/testing";
+import { fauxAssistantMessage, fauxToolCall } from "@earendil-works/pi-roam/v1/worker";
+import { CodeKind, codeTool } from "../contract.ts";
+
+const ROOT = fileURLToPath(new URL("../", import.meta.url));
+const MODULES = join(ROOT, "../../node_modules");
+const PLUGINS = [ROOT, builtInPlugin("tools"), builtInPlugin("environments")];
+
+let t: TestServer;
+let h: TestHarness;
+let folder: string;
+
+const file = (name: string) => join(folder, name);
+const put = async (files: Record<string, string>) => {
+	for (const [name, text] of Object.entries(files)) {
+		await mkdir(dirname(file(name)), { recursive: true });
+		await writeFile(file(name), text);
+	}
+};
+
+/** What the model reads of `name` called with `args`. */
+async function call(name: string, args: object): Promise<string> {
+	h.respond([
+		fauxAssistantMessage([fauxToolCall(name, args as never)], { stopReason: "toolUse" }),
+		fauxAssistantMessage("Done."),
+	]);
+	assert.equal((await h.ask("go", context)).status, "done");
+	return h.results().at(-1)!.text;
+}
+const script = (code: string) => call("codemode", { code });
+/** What a script gets of the plugin's tool `verb`. */
+const ask = async (verb: string, args: object) => {
+	const text = await script(
+		`try { return JSON.stringify(await tools.${codeTool(verb)}(${JSON.stringify(args)})) } catch (error) { return "!" + error.message }`,
+	);
+	const answer = /^(\{.*\}|!.*)$/ms.exec(text)?.[1];
+	assert.ok(answer, text);
+	return answer.startsWith("!") ? answer.slice(1) : JSON.parse(answer);
+};
+
+const PRICES = "export function total(prices: number[]): number {\n\treturn prices.length;\n}\n";
+const SHOP = 'import { total } from "./prices.js";\n\nexport const sum: number = total([1, 2]);\n';
+
+beforeEach(async () => {
+	// Not below the home folder's parent, and its real path: servers answer with that.
+	folder = await realpath(await mkdtemp(join(tmpdir(), "lsp-")));
+	await put({
+		"package.json": "{}",
+		"tsconfig.json": JSON.stringify({
+			compilerOptions: { strict: true, module: "nodenext", noEmit: true, types: [] },
+			include: ["src"],
+		}),
+		"src/prices.ts": PRICES,
+		"src/shop.ts": SHOP,
+	});
+	await mkdir(file("node_modules/.bin"), { recursive: true });
+	await symlink(join(MODULES, "typescript"), file("node_modules/typescript"));
+	await symlink(await realpath(join(MODULES, ".bin/tsc")), file("node_modules/.bin/tsc"));
+	t = await testServer({ plugins: [ROOT, TEST_MODEL_PROVIDER], bases: "installed" }, context);
+	const machine = await t.host.root(async (ctx) => {
+		const { thing } = await ctx.get(OneThing, { kind: ThisDevice.name as KindName });
+		return until(thing, (id) => id !== "", within("this device", ctx));
+	}, context);
+	h = await testHarness(t, { plugins: PLUGINS, location: { machine, folder } as never }, context);
+});
+afterEach(async () => {
+	try {
+		await h?.close(context);
+	} finally {
+		await t?.close(context);
+		await rm(folder, { recursive: true, force: true });
+	}
+});
+
+it("tells the errors an edit leaves, each once, and nothing when there are none", async () => {
+	const wrong = await call("edit", {
+		path: "src/prices.ts",
+		edits: [{ oldText: "prices.length", newText: "String(prices.length)" }],
+	});
+	assert.match(
+		wrong,
+		/\[Code intelligence:.*\n.*\/src\/prices\.ts:2:2 Type 'string' is not assignable to type 'number'/,
+	);
+	const still = await call("write", { path: "src/prices.ts", content: `${PRICES.replace("prices.length", '""')}\n` });
+	assert.doesNotMatch(still, /Code intelligence/);
+	assert.doesNotMatch(await call("write", { path: "src/prices.ts", content: PRICES }), /Code intelligence/);
+	assert.match(await call("write", { path: "src/new.ts", content: "missing();\n" }), /new\.ts:1:1 Cannot find name/);
+});
+
+it("tells a script's errors with the script's result, and a command's in files it knows", async () => {
+	const text = await script(
+		'const said = await tools.write({ path: "src/shop.ts", content: "export const a: string = 1;" }); return "said " + JSON.stringify(said).includes("Code intelligence")',
+	);
+	assert.match(text, /said false/);
+	assert.match(text, /shop\.ts:1:14 Type 'number' is not assignable/);
+	const command = await call("bash", { command: "printf 'export const a: number = true;' > src/shop.ts" });
+	assert.match(command, /shop\.ts:1:14 Type 'boolean' is not assignable/);
+});
+
+it("checks files changed together as they are together", async () => {
+	const text = await script(
+		`await tools.write({ path: "src/shop.ts", content: ${JSON.stringify(SHOP.replaceAll("total", "sumOf"))} });
+		await tools.write({ path: "src/prices.ts", content: ${JSON.stringify(PRICES.replace("total", "sumOf"))} });
+		return "written"`,
+	);
+	assert.match(text, /written/);
+	assert.doesNotMatch(text, /Code intelligence/);
+});
+
+it("finds definitions, uses and symbols", async () => {
+	const definition = await ask("definition", { path: "src/shop.ts", symbol: "total", line: 3 });
+	assert.deepEqual(definition.places, [
+		{ path: file("src/prices.ts"), line: 1, column: 17, text: "export function total(prices: number[]): number {" },
+	]);
+	assert.match(definition.about, /function total\(prices: number\[\]\): number/);
+
+	const references = await ask("references", { path: "src/prices.ts", symbol: "total" });
+	assert.equal(references.total, 3);
+	assert.deepEqual(
+		references.places
+			.map(({ path, line }: { path: string; line: number }) => `${path.slice(folder.length)}:${line}`)
+			.sort(),
+		["/src/prices.ts:1", "/src/shop.ts:1", "/src/shop.ts:3"],
+	);
+
+	const outline = await ask("symbols", { path: "src/shop.ts" });
+	assert.ok(outline.symbols.some(({ name, line }: { name: string; line: number }) => name === "sum" && line === 3));
+	const found = await ask("symbols", { path: "src/shop.ts", query: "total" });
+	assert.ok(
+		found.symbols.some(
+			({ path, kind }: Record<string, string>) => path === file("src/prices.ts") && kind === "function",
+		),
+	);
+
+	assert.match(await ask("definition", { path: "src/shop.ts", symbol: "nothing" }), /`nothing` isn't in/);
+	assert.match(await ask("problems", { path: "README.md" }), /No language server is known/);
+});
+
+it("renames in every file", async () => {
+	const { files, errors } = await ask("rename", { path: "src/shop.ts", symbol: "total", to: "sumOf" });
+	assert.deepEqual(files.sort(), [file("src/prices.ts"), file("src/shop.ts")]);
+	assert.deepEqual(errors, []);
+	assert.equal(await readFile(file("src/prices.ts"), "utf8"), PRICES.replace("total", "sumOf"));
+	assert.equal(await readFile(file("src/shop.ts"), "utf8"), SHOP.replaceAll("total", "sumOf"));
+});
+
+it("waits for a server that tells errors by itself, and says when there is none", async () => {
+	await put({ "composer.json": "{}", "node_modules/.bin/intelephense": "" });
+	const stand = fileURLToPath(new URL("stand-in.mjs", import.meta.url));
+	await writeFile(file("node_modules/.bin/intelephense"), `#!/bin/sh\nexec "${process.execPath}" "${stand}"\n`);
+	await chmod(file("node_modules/.bin/intelephense"), 0o755);
+	assert.match(await call("write", { path: "a.php", content: "fine\nbad\n" }), /a\.php:2:1 bad is bad/);
+	assert.doesNotMatch(await call("write", { path: "a.php", content: "fine\n" }), /Code intelligence/);
+	assert.deepEqual(await ask("problems", { path: "a.php" }), { problems: [] });
+	await writeFile(file("a.php"), "\nbad again\n");
+	const { problems } = await ask("problems", { path: "a.php" });
+	assert.deepEqual(problems, [{ severity: "error", line: 2, column: 1, text: "bad again is bad" }]);
+
+	await put({ "build.zig": "" });
+	assert.match(await ask("problems", { path: "a.zig" }), /No language server for Zig is installed|can't be read/);
+});
+
+it("tells nothing once the check is off; the tools stay", async () => {
+	await t.host.root(
+		async (ctx: Ctx<PiRoamPrincipal>) => {
+			const { list } = await ctx.get(ThingsList, { workspace: PI_WORKSPACE, kind: CodeKind.name, from: "" });
+			const { rows } = await until(list, (now) => now.rows.length > 0, within("the thing", ctx));
+			const thing = idOf(CodeKind, rows[0]!)!;
+			const at = { workspace: PI_WORKSPACE, thing };
+			await withTicks(await ctx.get(CodeKind.contract, at), "edit")!.setCheck({ on: false }, ctx);
+			await h.held(thing, ({ ref }) => withTicks(ref as never, "use" as never) !== undefined, context);
+		},
+		context,
+		{ principal: await owner(t, context) },
+	);
+	assert.doesNotMatch(await call("write", { path: "src/new.ts", content: "missing();\n" }), /Code intelligence/);
+	assert.equal((await ask("problems", { path: "src/new.ts" })).problems.length, 1);
+});
