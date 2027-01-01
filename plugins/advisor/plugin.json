@@ -1,0 +1,9 @@
+{
+	"$schema": "https://pi.dev/schemas/pi-roam-plugin.schema.json",
+	"name": "kht6163.advisor",
+	"version": "0.1.0",
+	"title": "Advisor",
+	"description": "A second model checks what the agent changed before it is done, and hands it what it finds. Off until turned on.",
+	"icon": "visibility",
+	"requires": ["pi.harness", "pi.providers", "pi.sessions", "pi.transcript"]
+}
