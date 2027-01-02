@@ -39,7 +39,7 @@ pi-roam plugin install git:github.com/kht6163/pi-roam-plugins
 특정 버전에 고정하려면 주소 뒤에 태그를 붙입니다.
 
 ```text
-git:github.com/kht6163/pi-roam-plugins@v0.27.0
+git:github.com/kht6163/pi-roam-plugins@v0.28.0
 ```
 
 > [!NOTE]

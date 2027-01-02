@@ -28,6 +28,7 @@ import {
 	type PiRoamPrincipal,
 	ThingsList,
 	until,
+	Workspace,
 	withTicks,
 } from "@earendil-works/pi-roam/v1";
 import { ThisDevice } from "@earendil-works/pi-roam/v1/environments";
@@ -281,6 +282,34 @@ it("installs nothing once that is off", async () => {
 	assert.doesNotMatch(await call("write", { path: "a.php", content: "bad\n" }), /Code intelligence/);
 	assert.match(await ask("problems", { path: "a.php" }), /No language server for PHP is installed/);
 	await assert.rejects(readFile(join(home, "asked")));
+});
+
+it("tells the agents when to use the tools, as the settings are", async () => {
+	const told = async () => {
+		h.respond([fauxAssistantMessage("Hello.")]);
+		assert.equal((await h.ask("hello", context)).status, "done");
+		return h.sections().get("code_intelligence") ?? "";
+	};
+	const on = await told();
+	for (const verb of ["references", "rename", "definition", "symbols", "problems"])
+		assert.ok(on.includes(`\`${codeTool(verb)}\``), verb);
+	assert.match(on, /Errors come with the result of a change/);
+	await turnOff("setCheck");
+	for (const end = Date.now() + 10_000; !/After you changed files, ask/.test(await told()); )
+		assert.ok(Date.now() < end, "still told of the check");
+	const principal = await owner(t, context);
+	await t.host.root(
+		async (ctx: Ctx<PiRoamPrincipal>) => {
+			const { list } = await ctx.get(ThingsList, { workspace: PI_WORKSPACE, kind: CodeKind.name, from: "" });
+			const { rows } = await until(list, (now) => now.rows.length > 0, within("the thing", ctx));
+			const place = withTicks(await ctx.get(Workspace, { workspace: h.workspace }), "hide")!;
+			await place.hideThing({ thing: idOf(CodeKind, rows[0]!)!, shown: false }, ctx);
+		},
+		context,
+		{ principal },
+	);
+	for (const end = Date.now() + 10_000; (await told()) !== ""; )
+		assert.ok(Date.now() < end, "still told where it is disabled");
 });
 
 it("tells nothing once the check is off; the tools stay", async () => {
