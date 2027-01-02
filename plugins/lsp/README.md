@@ -1,6 +1,6 @@
 # Code intelligence
 
-에이전트가 편집기처럼 코드를 이해하게 합니다. 설치된 언어 서버(LSP)를 쓰며, 모델 비용은 따로 들지 않습니다.
+에이전트가 편집기처럼 코드를 이해하게 합니다. 언어 서버(LSP)를 쓰며, 모델 비용은 따로 들지 않습니다.
 
 ## 하는 일
 
@@ -12,31 +12,43 @@
 
 ## 언어
 
-세션이 일하는 컴퓨터에서 프로젝트에 설치된 언어 서버를 먼저 찾고, 다음으로 `PATH`에서 찾습니다. 둘 다 없으면 에이전트가 그 언어의 파일을 처음 고치거나 찾을 때 자동으로 설치합니다.
+언어 서버는 이 순서로 찾습니다.
 
-| 언어 | 언어 서버 | 자동 설치 |
-| --- | --- | --- |
-| TypeScript, JavaScript | 프로젝트의 TypeScript 7 이상, `typescript-language-server` | npm |
-| Python | `basedpyright`, `pyright`, `ty`, `pylsp` | npm (`pyright`) |
-| Svelte | `svelteserver` | npm |
-| PHP | `intelephense`, `phpactor` | npm (`intelephense`) |
-| Go | `gopls` | go |
-| Rust | `rust-analyzer` | rustup |
-| Java | `jdtls` | Homebrew |
-| Kotlin | `kotlin-lsp`, `kotlin-language-server` | Homebrew (`kotlin-lsp`) |
-| Lua | `lua-language-server` | Homebrew |
-| Zig | `zls` | Homebrew |
-| C, C++ | `clangd` | 직접 설치: [clangd](https://clangd.llvm.org/installation) |
-| Swift | `sourcekit-lsp` | 직접 설치: Xcode 명령줄 도구 |
-| Ruby | `ruby-lsp`, `solargraph` | 직접 설치: `gem install ruby-lsp` |
-| Dart | `dart` | 직접 설치: [Dart](https://dart.dev/get-dart) |
+1. 프로젝트에 설치된 것
+2. Pi가 전용 폴더에 설치한 것
+3. 컴퓨터에 이미 있는 것(`PATH`)
 
-- npm과 go로 받은 것은 `~/.local/share/pi-language-servers`에 따로 둡니다. 전역 npm 패키지는 바뀌지 않습니다. 새로 받으려면 그 폴더를 지웁니다. 15분쯤 뒤부터 다시 필요할 때 설치합니다.
-- Homebrew와 rustup은 원래 쓰던 곳에 설치합니다. 필요한 프로그램도 함께 설치될 수 있습니다(예: Java는 `openjdk`).
-- 설치할 도구(npm 등)가 없거나 설치에 실패하면 에이전트가 이유를 알려 줍니다.
-- 자동 설치는 전역 설정의 **Code intelligence**에서 **없으면 설치하기**를 끄면 하지 않습니다.
+아무것도 없으면 에이전트가 그 언어의 파일을 처음 고치거나 찾을 때 세션이 일하는 컴퓨터에 설치합니다.
 
-TypeScript, Python, Svelte, PHP, Go, Rust는 자동 설치까지, C와 Swift는 설치된 서버로 확인했습니다. 나머지는 확인하지 못했습니다.
+| 언어 | 설치하는 서버 | 받는 곳 | 필요한 것 | 크기 |
+| --- | --- | --- | --- | --- |
+| TypeScript, JavaScript | `typescript-language-server` | npm | npm | 27MB |
+| Python | `pyright` | npm | npm | 36MB |
+| PHP | `intelephense` | npm | npm | 146MB |
+| Svelte | `svelte-language-server` | npm | npm | 58MB |
+| Go | `gopls` | Go 모듈 | go | 44MB |
+| Ruby | `ruby-lsp` | RubyGems | Ruby 3 이상 | 24MB |
+| Rust | `rust-analyzer` | GitHub | | 39MB |
+| C, C++ | `clangd` | GitHub | | 393MB |
+| Lua | `lua-language-server` | GitHub | | 22MB |
+| Zig | `zls`(설치된 Zig 버전에 맞는 것) | GitHub, zigtools.org | | 4MB |
+| Java | `jdtls`와 실행용 Java 25 | Eclipse, Adoptium | | 245MB |
+| Kotlin | `kotlin-lsp` | JetBrains | | 1.2GB |
+| Dart | Dart SDK | Google | | 688MB |
+| Swift | 설치하지 않습니다. `sourcekit-lsp`는 Swift와 함께 설치됩니다. | | | |
+
+크기는 macOS(Apple Silicon)에서 쟀습니다. 이미 있는 것은 다음 서버도 씁니다: 프로젝트의 TypeScript 7 이상, `basedpyright`, `ty`, `pylsp`, `phpactor`, `solargraph`, `kotlin-language-server`.
+
+## 설치와 관리
+
+- 모두 `~/.local/share/pi-language-servers`에 언어별, 버전별로 둡니다. 컴퓨터의 다른 프로그램, 전역 npm 패키지, Homebrew는 바뀌지 않습니다.
+- 배포 파일은 만든 곳이 공개한 체크섬과 같을 때만 설치합니다.
+- 쓰는 동안 하루에 한 번 새 버전을 확인해 뒤에서 설치하고, 다음에 서버가 켜질 때부터 씁니다. 바로 전 버전은 남겨 둡니다.
+- 전역 설정의 **Code intelligence**에서 이 컴퓨터의 서버를 설치, 업데이트, 삭제할 수 있습니다. Pi 소유자에게만 보입니다. 원격 컴퓨터의 서버는 이 화면에 나오지 않지만, 설치와 업데이트는 똑같이 됩니다.
+- 삭제해도 에이전트가 다시 필요로 하면 설치합니다. 원하지 않으면 **알아서 설치하고 업데이트하기**를 끕니다.
+- 설치에 실패하면 에이전트가 이유를 알려 줍니다.
+
+표의 서버는 모두 macOS에서 설치해 실제로 오류와 쓰인 곳을 찾는 것까지 확인했습니다. Linux(Debian, ARM)에서는 Go와 C, C++을 뺀 나머지가 설치되고 켜지는 것까지 확인했습니다.
 
 ## 알아 둘 것
 
@@ -45,4 +57,7 @@ TypeScript, Python, Svelte, PHP, Go, Rust는 자동 설치까지, C와 Swift는 
 - 명령으로 고친 파일은 언어 서버가 이미 열어 본 것만 확인합니다.
 - C, C++은 `compile_commands.json`, `compile_flags.txt`, `.clangd` 중 하나가 있어야 합니다. 없으면 있지도 않은 오류를 알리기 때문입니다.
 - 프로젝트에 설치된 언어 서버는 프로젝트의 코드로 실행됩니다.
+- Java와 Kotlin 서버는 프로젝트를 읽으면서 `target`, `.gradle`, `build` 폴더를 만들 수 있습니다.
+- Ruby 서버는 프로젝트의 gem과 따로 실행되어, 프로젝트의 RuboCop 검사는 알려 주지 않습니다.
+- Linux에서 C, C++ 서버는 x64에만 설치할 수 있습니다. Alpine에서는 TypeScript, Python, PHP, Svelte, Zig만 확인했고, Kotlin, Dart, Lua, C, C++은 설치할 수 없습니다.
 - Windows 컴퓨터에서는 쓸 수 없습니다.

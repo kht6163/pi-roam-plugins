@@ -1,10 +1,10 @@
 // The servers running for a session, each started at its project's first use and stopped once nobody used it a while.
-import { type Context, sleep } from "@earendil-works/pi-roam/v1";
+import { BACKGROUND_CONTEXT, type Context, reportError, sleep } from "@earendil-works/pi-roam/v1";
 import { conversationKey } from "@earendil-works/pi-roam/v1/harness";
 import type { ConversationId, ExecutionEnv } from "@earendil-works/pi-roam/v1/worker";
 import type { MachineProcessStarter } from "@earendil-works/pi-roam/v1/worker/environments";
 import type { OpenHarness } from "@earendil-works/pi-roam/v1/worker/harness";
-import { install } from "./install.ts";
+import { endOf, INSTALL_TIMEOUT_S, install, isStale, type Shell } from "./install.ts";
 import { type Found, type Language, languageOf, serverFor } from "./languages.ts";
 import { addressOf, Project } from "./project.ts";
 import { Client } from "./protocol.ts";
@@ -15,8 +15,32 @@ const KEEP_MS = 60_000;
 /** An installation isn't repeated before this, also when its server isn't found or was removed. */
 const RETRY_MS = 15 * 60_000;
 
+/** Newer servers are looked for this often. */
+const UPDATE_MS = 24 * 60 * 60_000;
+
 type Running = { readonly machine: string; readonly project: Promise<Project>; usedAt: number };
 type Kept<T> = { readonly value: T; until: number };
+
+const shellOf =
+	(env: ExecutionEnv): Shell =>
+	async (script, args, context) => {
+		let said = "";
+		let printed = "";
+		const ran = await env.exec(
+			["/bin/sh", "-c", script, "sh", ...args],
+			{
+				timeout: INSTALL_TIMEOUT_S,
+				onOutput: (text, _context, { stream }) => {
+					said = (said + text).slice(-4_000);
+					if (stream === "stdout") printed += text;
+				},
+			},
+			context,
+		);
+		if (!ran.ok) throw ran.error;
+		if (ran.value.exitCode !== 0) throw new Error(endOf(said) || `The shell ended with ${ran.value.exitCode}.`);
+		return printed;
+	};
 
 /** Why there is no server for a file, in words for the agent. */
 export class NoServer extends Error {}
@@ -29,6 +53,8 @@ export class Projects {
 	readonly #failed = new Map<string, Kept<Error>>();
 	readonly #mayInstall: () => boolean;
 	readonly #installs = new Map<string, Kept<Promise<void>>>();
+	/** When a newer one was looked for last, by machine and language. */
+	readonly #updated = new Map<string, number>();
 	#news: string[] = [];
 
 	constructor(
@@ -48,19 +74,18 @@ export class Projects {
 		return news;
 	}
 
-	/** Installs what is missing for the file at `path` on `machine`, or waits for that; `NoServer` where it can't. */
-	async #install(language: Language, machine: string, path: string, env: ExecutionEnv, context: Context) {
-		const { name, installer, install: byHand } = language;
-		if (installer === undefined || !this.#mayInstall())
+	/** Installs what is missing of `language` on `machine`, or waits for that; `NoServer` where it can't. */
+	async #install(language: Language, machine: string, env: ExecutionEnv, context: Context) {
+		const { name, source, install: byHand } = language;
+		if (source === undefined || !this.#mayInstall())
 			throw new NoServer(`No language server for ${name} is installed. To get one: ${byHand}`);
 		const key = `${machine} ${name}`;
 		const before = this.#installs.get(key);
 		if (before !== undefined && before.until > Date.now()) return before.value;
-		const what = `${installer.packages.filter((each) => !each.startsWith("-")).join(", ")} with ${installer.tool}`;
 		this.#news.push(
-			`No language server for ${name} was here, so it is being installed now: ${what}. Errors in such files are told once it is there; you have nothing to do for it.`,
+			`No language server for ${name} was here, so Pi is installing one now, in a folder of its own. Errors in such files are told once it is there; you have nothing to do for it.`,
 		);
-		const work = install(language, path.slice(0, path.lastIndexOf("/")), env, context).finally(() => {
+		const work = install(language, shellOf(env), context).finally(() => {
 			now.until = Date.now() + RETRY_MS;
 		});
 		const value = work.catch((error: Error) => {
@@ -71,6 +96,19 @@ export class Projects {
 		const now = { value, until: Number.POSITIVE_INFINITY };
 		this.#installs.set(key, now);
 		return value;
+	}
+
+	/** Has a newer one installed beside the one in use, which its next start takes. */
+	#update(language: Language, machine: string, env: ExecutionEnv): void {
+		const key = `${machine} ${language.name}`;
+		if (!this.#mayInstall() || Date.now() - (this.#updated.get(key) ?? 0) < UPDATE_MS) return;
+		this.#updated.set(key, Date.now());
+		const shell = shellOf(env);
+		const work = async () => {
+			if (await isStale(language, shell, BACKGROUND_CONTEXT)) await install(language, shell, BACKGROUND_CONTEXT);
+		};
+		// Without the net, say: the one there goes on.
+		work().catch((error: unknown) => reportError("lsp: updating a server", error, BACKGROUND_CONTEXT));
 	}
 
 	/** Where `conversation` works, and its environment there. */
@@ -110,7 +148,7 @@ export class Projects {
 		if (found === "none") {
 			if (isInstalled)
 				throw new NoServer(`The language server for ${language.name} was installed, but isn't found.`);
-			await this.#install(language, location.machine, path, env, context);
+			await this.#install(language, location.machine, env, context);
 			this.#found.clear();
 			return this.at(conversation, path, context, true);
 		}
@@ -119,7 +157,8 @@ export class Projects {
 				`${path} is in no ${language.name} project: none of ${language.roots.flat().join(", ")} is above it.`,
 			);
 
-		const { root, argv, options, settings, loads, venv } = found;
+		const { root, argv, options, settings, loads, venv, isOurs } = found;
+		if (isOurs && !isInstalled) this.#update(language, location.machine, env);
 		const key = `${location.machine} ${root} ${argv[0]}`;
 		const running = this.#running.get(key);
 		if (running !== undefined) {

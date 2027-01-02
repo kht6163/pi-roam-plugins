@@ -1,10 +1,23 @@
 // The tools and the check in a session's worker: with TypeScript's own server, and a stand-in that tells errors by
 // itself as most others do.
 import assert from "node:assert/strict";
-import { chmod, mkdir, mkdtemp, readdir, readFile, realpath, rm, symlink, writeFile } from "node:fs/promises";
+import {
+	chmod,
+	mkdir,
+	mkdtemp,
+	readdir,
+	readFile,
+	readlink,
+	realpath,
+	rm,
+	symlink,
+	utimes,
+	writeFile,
+} from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { afterEach, beforeEach, it } from "node:test";
+import { setTimeout } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
 import {
 	type Ctx,
@@ -75,6 +88,14 @@ const program = async (name: string, script: string) => {
 	await writeFile(join(home, "bin", name), `#!/bin/sh\n${script}\n`);
 	await chmod(join(home, "bin", name), 0o755);
 };
+
+/** A server that tells errors by itself, as the program `path`. */
+const standIn = async (path: string) => {
+	const server = fileURLToPath(new URL("stand-in.mjs", import.meta.url));
+	await writeFile(path, `#!/bin/sh\nexec "${process.execPath}" "${server}"\n`);
+	await chmod(path, 0o755);
+};
+const php = () => join(home, ".local/share/pi-language-servers/php");
 
 const turnOff = async (what: "setCheck" | "setInstall") =>
 	t.host.root(
@@ -203,25 +224,46 @@ it("renames in every file", async () => {
 });
 
 it("installs a server that is missing, and waits for one that tells errors by itself", async () => {
-	const stand = fileURLToPath(new URL("stand-in.mjs", import.meta.url));
+	await standIn(join(home, "stand-in"));
 	// What npm would bring, a moment later.
 	await program(
 		"npm",
-		`sleep 0.3; mkdir -p "$3/node_modules/.bin"; printf '#!/bin/sh\\nexec "${process.execPath}" "${stand}"\\n' > "$3/node_modules/.bin/intelephense"; chmod +x "$3/node_modules/.bin/intelephense"; echo "$@" >> "$HOME/asked"`,
+		`echo "$@" >> "$HOME/asked"
+[ "$1" = view ] && { echo 1.2.3; exit; }
+sleep 0.3; mkdir -p node_modules/.bin
+cp "$HOME/stand-in" node_modules/.bin/intelephense`,
 	);
 	const first = await call("write", { path: "a.php", content: "fine\nbad\n" });
-	assert.match(first, /No language server for PHP was here, so it is being installed now: intelephense with npm/);
+	assert.match(first, /No language server for PHP was here, so Pi is installing one now/);
 	assert.match(first, /a\.php:2:1 bad is bad/);
 	assert.doesNotMatch(await call("write", { path: "a.php", content: "fine\n" }), /Code intelligence/);
 	assert.deepEqual(await ask("problems", { path: "a.php" }), { problems: [] });
 	await writeFile(file("a.php"), "\nbad again\n");
 	const { problems } = await ask("problems", { path: "a.php" });
 	assert.deepEqual(problems, [{ severity: "error", line: 2, column: 1, text: "bad again is bad" }]);
-	assert.match(
-		await readFile(join(home, "asked"), "utf8"),
-		/^install --prefix \S+ --ignore-scripts .* intelephense\n$/,
+	const [asked, got] = (await readFile(join(home, "asked"), "utf8")).split("\n");
+	assert.equal(asked, "view intelephense version");
+	assert.match(got!, /^install --ignore-scripts .* intelephense@1\.2\.3$/);
+	assert.deepEqual((await readdir(php())).sort(), ["1.2.3", "checked", "current"]);
+});
+
+it("brings a newer one a day later, beside the one in use", async () => {
+	await mkdir(join(php(), "1.0.0/bin"), { recursive: true });
+	await standIn(join(php(), "1.0.0/bin/intelephense"));
+	await mkdir(join(php(), "0.9.0"));
+	await symlink("1.0.0", join(php(), "current"));
+	await writeFile(join(php(), "checked"), "");
+	const before = new Date(Date.now() - 25 * 60 * 60_000);
+	await utimes(join(php(), "checked"), before, before);
+	await program(
+		"npm",
+		'[ "$1" = view ] && { echo 1.1.0; exit; }; mkdir -p node_modules/.bin; touch node_modules/.bin/new',
 	);
-	assert.deepEqual(await readdir(join(home, ".local/share/pi-language-servers")), ["php"]);
+	assert.match(await call("write", { path: "a.php", content: "bad\n" }), /bad is bad/);
+	for (const end = Date.now() + 10_000; (await readlink(join(php(), "current"))) !== "1.1.0"; await setTimeout(50))
+		assert.ok(Date.now() < end, "not updated");
+	await setTimeout(200);
+	assert.deepEqual((await readdir(php())).sort(), ["1.0.0", "1.1.0", "checked", "current"]);
 });
 
 it("says once why a server couldn't be installed, and goes on without it", async () => {
@@ -230,7 +272,7 @@ it("says once why a server couldn't be installed, and goes on without it", async
 	assert.match(first, /couldn't be installed: npm error network\nBy hand: npm install -g intelephense/);
 	assert.doesNotMatch(await call("write", { path: "a.php", content: "bad again\n" }), /Code intelligence/);
 	assert.match(await ask("problems", { path: "a.php" }), /npm error network/);
-	assert.deepEqual(await readdir(join(home, ".local/share/pi-language-servers")), []);
+	assert.deepEqual(await readdir(php()), []);
 });
 
 it("installs nothing once that is off", async () => {

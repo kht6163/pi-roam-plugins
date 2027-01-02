@@ -1,6 +1,6 @@
 {
 	"name": "kht6163-pi-roam-plugins",
-	"version": "0.26.0",
+	"version": "0.27.0",
 	"private": true,
 	"description": "Plugins for Pi Roam.",
 	"keywords": [

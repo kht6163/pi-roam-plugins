@@ -1,7 +1,8 @@
 // The languages and their servers, the preferred one first. Data, and where a server's program and folder are.
 import type { Context } from "@earendil-works/pi-roam/v1";
 import type { ExecutionEnv } from "@earendil-works/pi-roam/v1/worker";
-import { installedBins } from "./install.ts";
+import { installedBin } from "./install.ts";
+import type { RELEASES } from "./releases.ts";
 
 export type Server = {
 	readonly program: string;
@@ -28,11 +29,12 @@ export type Language = {
 	readonly servers: readonly Server[];
 	/** How a person gets one. */
 	readonly install: string;
-	/** How one is got for them, when it is missing; left out: they do it themselves. */
-	readonly installer?: {
-		readonly tool: "npm" | "go" | "brew" | "rustup";
-		readonly packages: readonly string[];
-	};
+	/** Where Pi gets one: packages (the server first), or what its makers publish; left out: it comes with the language. */
+	readonly source?:
+		| { readonly npm: readonly string[] }
+		| { readonly go: string }
+		| { readonly gem: string }
+		| { readonly release: keyof typeof RELEASES };
 };
 
 const NODE = ["node_modules/.bin"];
@@ -75,7 +77,7 @@ export const LANGUAGES: readonly Language[] = [
 		],
 		// The server needs a TypeScript before 7; a project with its own uses that.
 		install: "npm install -g typescript-language-server typescript@6",
-		installer: { tool: "npm", packages: ["typescript-language-server", "typescript@6"] },
+		source: { npm: ["typescript-language-server", "typescript@6"] },
 	},
 	{
 		name: "Python",
@@ -91,7 +93,7 @@ export const LANGUAGES: readonly Language[] = [
 			{ program: "pylsp", args: [], own: VENV },
 		],
 		install: "npm install -g pyright",
-		installer: { tool: "npm", packages: ["pyright"] },
+		source: { npm: ["pyright"] },
 	},
 	{
 		name: "Rust",
@@ -103,7 +105,7 @@ export const LANGUAGES: readonly Language[] = [
 			{ program: "rust-analyzer", args: [], loads: true, hollow: true, options: { cargo: { targetDir: true } } },
 		],
 		install: "rustup component add rust-analyzer",
-		installer: { tool: "rustup", packages: ["rust-analyzer"] },
+		source: { release: "rustAnalyzer" },
 	},
 	{
 		name: "Go",
@@ -112,7 +114,7 @@ export const LANGUAGES: readonly Language[] = [
 		rooted: true,
 		servers: [{ program: "gopls", args: [] }],
 		install: "go install golang.org/x/tools/gopls@latest",
-		installer: { tool: "go", packages: ["golang.org/x/tools/gopls@latest"] },
+		source: { go: "golang.org/x/tools/gopls" },
 	},
 	{
 		name: "C, C++",
@@ -121,6 +123,7 @@ export const LANGUAGES: readonly Language[] = [
 		rooted: true,
 		servers: [{ program: "clangd", args: [] }],
 		install: "https://clangd.llvm.org/installation",
+		source: { release: "clangd" },
 	},
 	{
 		name: "Swift",
@@ -138,9 +141,16 @@ export const LANGUAGES: readonly Language[] = [
 			["pom.xml", "build.gradle", "build.gradle.kts"],
 		],
 		rooted: true,
-		servers: [{ program: "jdtls", args: [] }],
-		install: "brew install jdtls",
-		installer: { tool: "brew", packages: ["jdtls"] },
+		servers: [
+			{
+				program: "jdtls",
+				args: [],
+				// It builds nothing into the project.
+				options: { settings: { java: { autobuild: { enabled: false } } } },
+			},
+		],
+		install: "https://github.com/eclipse-jdtls/eclipse.jdt.ls#installation",
+		source: { release: "jdtls" },
 	},
 	{
 		name: "Kotlin",
@@ -151,11 +161,11 @@ export const LANGUAGES: readonly Language[] = [
 		],
 		rooted: true,
 		servers: [
-			{ program: "kotlin-lsp", args: ["--stdio"] },
+			{ program: "kotlin-lsp", args: ["--stdio"], loads: true },
 			{ program: "kotlin-language-server", args: [] },
 		],
-		install: "brew install --cask kotlin-lsp",
-		installer: { tool: "brew", packages: ["--cask", "kotlin-lsp"] },
+		install: "https://github.com/Kotlin/kotlin-lsp",
+		source: { release: "kotlin" },
 	},
 	{
 		name: "Ruby",
@@ -166,6 +176,7 @@ export const LANGUAGES: readonly Language[] = [
 			{ program: "solargraph", args: ["stdio"] },
 		],
 		install: "gem install ruby-lsp",
+		source: { gem: "ruby-lsp" },
 	},
 	{
 		name: "PHP",
@@ -176,7 +187,7 @@ export const LANGUAGES: readonly Language[] = [
 			{ program: "phpactor", args: ["language-server"] },
 		],
 		install: "npm install -g intelephense",
-		installer: { tool: "npm", packages: ["intelephense"] },
+		source: { npm: ["intelephense"] },
 	},
 	{
 		name: "Dart",
@@ -185,6 +196,7 @@ export const LANGUAGES: readonly Language[] = [
 		rooted: true,
 		servers: [{ program: "dart", args: ["language-server"] }],
 		install: "https://dart.dev/get-dart",
+		source: { release: "dart" },
 	},
 	{
 		name: "Lua",
@@ -192,16 +204,16 @@ export const LANGUAGES: readonly Language[] = [
 		roots: [[".luarc.json", ".luarc.jsonc"]],
 		rooted: true,
 		servers: [{ program: "lua-language-server", args: [] }],
-		install: "brew install lua-language-server",
-		installer: { tool: "brew", packages: ["lua-language-server"] },
+		install: "https://luals.github.io/#install",
+		source: { release: "lua" },
 	},
 	{
 		name: "Zig",
 		files: { zig: "zig" },
 		roots: [["build.zig"]],
 		servers: [{ program: "zls", args: [] }],
-		install: "brew install zls",
-		installer: { tool: "brew", packages: ["zls"] },
+		install: "https://zigtools.org/zls/install/",
+		source: { release: "zls" },
 	},
 	{
 		name: "Svelte",
@@ -210,7 +222,7 @@ export const LANGUAGES: readonly Language[] = [
 		rooted: true,
 		servers: [{ program: "svelteserver", args: ["--stdio"], own: NODE }],
 		install: "npm install -g svelte-language-server typescript@6",
-		installer: { tool: "npm", packages: ["svelte-language-server", "typescript@6"] },
+		source: { npm: ["svelte-language-server", "typescript@6"] },
 	},
 ];
 
@@ -242,6 +254,8 @@ export type Found = {
 	readonly settings: Readonly<Record<string, unknown>> | undefined;
 	/** The project's Python environment. */
 	readonly venv: string | undefined;
+	/** Pi installed it, and keeps it up to date. */
+	readonly isOurs: boolean;
 };
 
 /** The server for the file at `path`; `"none"`: nothing installed speaks its language, `"unrooted"`: no project. */
@@ -275,21 +289,27 @@ export async function serverFor(
 
 	const tsc = await first(folders.map((folder) => `${folder}/node_modules/typescript/package.json`));
 	const venv = await first(folders.flatMap((folder) => [`${folder}/.venv`, `${folder}/venv`]));
-	for (const server of language.servers) {
-		const { program, args, own = [], options, settings, loads = false } = server;
-		const file =
-			(await first(folders.flatMap((folder) => own.map((bin) => `${folder}/${bin}/${program}`)))) ??
-			(await onPath(program, env, context)) ??
-			// TypeScript is there for another server's use.
-			(server === TSC
-				? undefined
-				: await first(installedBins(language, home).map((folder) => `${folder}/${program}`)));
-		if (file === undefined) continue;
-		if (server.hollow && (await output([file, "--version"], env, context, root)) === undefined) continue;
-		// Before 7, TypeScript's compiler is no language server.
-		if (server === TSC && !(await isNative(file, tsc, env, context))) continue;
-		return { language, root, argv: [file, ...args], options, settings, loads, venv };
-	}
+	const servers = language.servers.map((server) => ({ server, own: server.own ?? [] }));
+	// The project's before what Pi installed, and that before the person's: whoever had it installed wants it used.
+	const places = [
+		({ server, own }: (typeof servers)[number]) =>
+			first(folders.flatMap((folder) => own.map((bin) => `${folder}/${bin}/${server.program}`))),
+		// TypeScript is there for another server's use.
+		({ server }: (typeof servers)[number]) =>
+			server === TSC ? undefined : first([`${installedBin(language, home)}/${server.program}`]),
+		({ server }: (typeof servers)[number]) => onPath(server.program, env, context),
+	];
+	for (const [index, place] of places.entries())
+		for (const each of servers) {
+			const { server } = each;
+			const file = await place(each);
+			if (file === undefined) continue;
+			if (server.hollow && (await output([file, "--version"], env, context, root)) === undefined) continue;
+			// Before 7, TypeScript's compiler is no language server.
+			if (server === TSC && !(await isNative(file, tsc, env, context))) continue;
+			const { args, options, settings, loads = false } = server;
+			return { language, root, argv: [file, ...args], options, settings, loads, venv, isOurs: index === 1 };
+		}
 	return "none";
 }
 

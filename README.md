@@ -15,7 +15,7 @@
 | [Global AGENTS.md](plugins/agents-md/README.md) (`kht6163.agentsmd`) | 모든 세션이 받는 전역 `AGENTS.md`를 설정 화면에서 보고 고칩니다. |
 | [Computer use](plugins/computer/README.md) (`kht6163.computer`) | 에이전트가 Cua Driver로 이 컴퓨터의 앱과 브라우저를 백그라운드에서 씁니다. |
 | [Questions](plugins/ask/README.md) (`kht6163.ask`) | 에이전트가 선택지와 설명이 있는 질문을 한 번에 여러 개 묻고 답을 기다립니다. |
-| [Code intelligence](plugins/lsp/README.md) (`kht6163.lsp`) | 에이전트가 언어 서버로 고친 파일의 오류를 바로 알고, 정의와 쓰인 곳을 찾고, 이름을 한 번에 바꿉니다. 언어 서버는 없으면 알아서 설치합니다. |
+| [Code intelligence](plugins/lsp/README.md) (`kht6163.lsp`) | 에이전트가 언어 서버로 고친 파일의 오류를 바로 알고, 정의와 쓰인 곳을 찾고, 이름을 한 번에 바꿉니다. 언어 서버는 전용 폴더에 알아서 설치하고 업데이트합니다. |
 
 ## 설치
 
@@ -39,7 +39,7 @@ pi-roam plugin install git:github.com/kht6163/pi-roam-plugins
 특정 버전에 고정하려면 주소 뒤에 태그를 붙입니다.
 
 ```text
-git:github.com/kht6163/pi-roam-plugins@v0.26.0
+git:github.com/kht6163/pi-roam-plugins@v0.27.0
 ```
 
 > [!NOTE]
