@@ -1,6 +1,6 @@
 {
 	"name": "kht6163-pi-roam-plugins",
-	"version": "0.24.0",
+	"version": "0.25.0",
 	"private": true,
 	"description": "Plugins for Pi Roam.",
 	"keywords": [
@@ -14,7 +14,6 @@
 		]
 	},
 	"exports": {
-		"./advisor/contract": "./plugins/advisor/contract.ts",
 		"./agents-md/contract": "./plugins/agents-md/contract.ts",
 		"./ask/contract": "./plugins/ask/contract.ts",
 		"./compaction/contract": "./plugins/compaction/contract.ts",
