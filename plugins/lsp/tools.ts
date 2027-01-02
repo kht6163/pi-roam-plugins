@@ -29,10 +29,19 @@ const Symbols = arr(obj({ name: str(), kind: str(), path: str(), line: int(), in
 
 const SEVERITIES = ["error", "warning", "information", "hint"] as const;
 
+/** `work`, which goes on by itself when the call is stopped. */
+const unlessStopped = <T>(work: Promise<T>, { abortSignal: signal }: Context): Promise<T> =>
+	new Promise((resolve, reject) => {
+		const stop = () => reject(signal?.reason);
+		if (signal?.aborted) stop();
+		signal?.addEventListener("abort", stop, { once: true });
+		work.then(resolve, reject).finally(() => signal?.removeEventListener("abort", stop));
+	});
+
 export function codeTools(projects: Projects) {
 	const open = async (conversation: ConversationId, file: string, context: Context) => {
 		const path = await projects.path(conversation, file, context);
-		return { path, project: await projects.at(conversation, path, BACKGROUND_CONTEXT) };
+		return { path, project: await unlessStopped(projects.at(conversation, path, BACKGROUND_CONTEXT), context) };
 	};
 	const locate = async (
 		conversation: ConversationId,

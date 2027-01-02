@@ -109,13 +109,14 @@ export function afterTool(projects: Projects, isOn: () => boolean): ToolHooks["a
 			const files = new Set([...changed, ...(script?.paths ?? [])]);
 			if (call.name === "bash" || script?.ran === true)
 				for (const file of await projects.changed(conversationId, context)) files.add(file);
-			if (files.size === 0) return undefined;
-			const checked = await check(conversationId, [...files], context);
+			const checked = files.size === 0 ? [] : await check(conversationId, [...files], context);
 			const text = toldOf(checked, (file) => told.get(`${conversationId} ${file}`) ?? new Set());
 			for (const { path: file, errors } of checked)
 				told.set(`${conversationId} ${file}`, new Set(errors.map(keyOf)));
-			if (text === undefined) return undefined;
-			return { ...result, output: [...(result.output ?? []), { type: "text", text }] };
+			const news = projects.news().map((line) => `[Code intelligence: ${line}]`);
+			const more = [...news, ...(text === undefined ? [] : [text])];
+			if (more.length === 0) return undefined;
+			return { ...result, output: [...(result.output ?? []), { type: "text", text: more.join("\n") }] };
 		} catch (error) {
 			if (!(error instanceof NoServer) && context.abortSignal?.aborted !== true)
 				reportError("lsp: checking a change", error, BACKGROUND_CONTEXT);

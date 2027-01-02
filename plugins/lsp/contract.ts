@@ -9,14 +9,16 @@ export const CodeKind = lspPlugin.thing("code", {
 	state: {
 		/** The agent is told the errors its changes leave. */
 		check: bool(),
+		/** A server that is missing is installed when an agent first needs it. */
+		install: bool(),
 	},
-	methods: { setCheck: method(obj({ on: bool() })) },
+	methods: { setCheck: method(obj({ on: bool() })), setInstall: method(obj({ on: bool() })) },
 	ticks: {
-		read: { label: messages.message("tickRead"), gives: ["check"], atLeast: viewer },
+		read: { label: messages.message("tickRead"), gives: ["check", "install"], atLeast: viewer },
 		use: { label: messages.message("tickUse"), for: "agents", gives: ["read"], atLeast: viewer },
 		edit: {
 			label: messages.message("tickEdit"),
-			gives: ["read", "setCheck"],
+			gives: ["read", "setCheck", "setInstall"],
 			atLeast: { people: editor, agents: admin },
 		},
 	},

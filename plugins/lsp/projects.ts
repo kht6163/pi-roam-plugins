@@ -1,19 +1,22 @@
 // The servers running for a session, each started at its project's first use and stopped once nobody used it a while.
 import { type Context, sleep } from "@earendil-works/pi-roam/v1";
 import { conversationKey } from "@earendil-works/pi-roam/v1/harness";
-import type { ConversationId } from "@earendil-works/pi-roam/v1/worker";
+import type { ConversationId, ExecutionEnv } from "@earendil-works/pi-roam/v1/worker";
 import type { MachineProcessStarter } from "@earendil-works/pi-roam/v1/worker/environments";
 import type { OpenHarness } from "@earendil-works/pi-roam/v1/worker/harness";
-import { type Found, languageOf, serverFor } from "./languages.ts";
+import { install } from "./install.ts";
+import { type Found, type Language, languageOf, serverFor } from "./languages.ts";
 import { addressOf, Project } from "./project.ts";
 import { Client } from "./protocol.ts";
 
 const IDLE_MS = 5 * 60_000;
 /** What was found or failed is looked at again after this. */
 const KEEP_MS = 60_000;
+/** An installation isn't repeated before this, also when its server isn't found or was removed. */
+const RETRY_MS = 15 * 60_000;
 
 type Running = { readonly machine: string; readonly project: Promise<Project>; usedAt: number };
-type Kept<T> = { readonly value: T; readonly until: number };
+type Kept<T> = { readonly value: T; until: number };
 
 /** Why there is no server for a file, in words for the agent. */
 export class NoServer extends Error {}
@@ -24,10 +27,50 @@ export class Projects {
 	readonly #running = new Map<string, Running>();
 	readonly #found = new Map<string, Kept<Promise<Found | "none" | "unrooted">>>();
 	readonly #failed = new Map<string, Kept<Error>>();
+	readonly #mayInstall: () => boolean;
+	readonly #installs = new Map<string, Kept<Promise<void>>>();
+	#news: string[] = [];
 
-	constructor(harness: () => OpenHarness | undefined, processes: () => MachineProcessStarter) {
+	constructor(
+		harness: () => OpenHarness | undefined,
+		processes: () => MachineProcessStarter,
+		mayInstall: () => boolean,
+	) {
+		this.#mayInstall = mayInstall;
 		this.#harness = harness;
 		this.#processes = processes;
+	}
+
+	/** What the agent is told of installations, once. */
+	news(): readonly string[] {
+		const news = this.#news;
+		this.#news = [];
+		return news;
+	}
+
+	/** Installs what is missing for the file at `path` on `machine`, or waits for that; `NoServer` where it can't. */
+	async #install(language: Language, machine: string, path: string, env: ExecutionEnv, context: Context) {
+		const { name, installer, install: byHand } = language;
+		if (installer === undefined || !this.#mayInstall())
+			throw new NoServer(`No language server for ${name} is installed. To get one: ${byHand}`);
+		const key = `${machine} ${name}`;
+		const before = this.#installs.get(key);
+		if (before !== undefined && before.until > Date.now()) return before.value;
+		const what = `${installer.packages.filter((each) => !each.startsWith("-")).join(", ")} with ${installer.tool}`;
+		this.#news.push(
+			`No language server for ${name} was here, so it is being installed now: ${what}. Errors in such files are told once it is there; you have nothing to do for it.`,
+		);
+		const work = install(language, path.slice(0, path.lastIndexOf("/")), env, context).finally(() => {
+			now.until = Date.now() + RETRY_MS;
+		});
+		const value = work.catch((error: Error) => {
+			const why = `The language server for ${name} couldn't be installed: ${error.message}\nBy hand: ${byHand}`;
+			this.#news.push(`${why}\nGo on without it, and tell the person in your answer.`);
+			throw new NoServer(why);
+		});
+		const now = { value, until: Number.POSITIVE_INFINITY };
+		this.#installs.set(key, now);
+		return value;
 	}
 
 	/** Where `conversation` works, and its environment there. */
@@ -48,8 +91,11 @@ export class Projects {
 		return real.ok ? real.value : full.value;
 	}
 
-	/** The project with the file at `path` (a full path), its server started when it isn't running; else `NoServer`. */
-	async at(conversation: ConversationId, path: string, context: Context): Promise<Project> {
+	/**
+	 * The project with the file at `path` (a full path), its server installed when it is missing and started when it
+	 * isn't running; else `NoServer`. `isInstalled`: just now.
+	 */
+	async at(conversation: ConversationId, path: string, context: Context, isInstalled = false): Promise<Project> {
 		const language = languageOf(path);
 		if (language === undefined) throw new NoServer(`No language server is known for ${path}.`);
 		const { harness, location, env } = await this.#place(conversation, context);
@@ -61,8 +107,13 @@ export class Projects {
 			looked.value.catch(() => this.#found.delete(folder));
 		}
 		const found = await looked.value;
-		if (found === "none")
-			throw new NoServer(`No language server for ${language.name} is installed. To get one: ${language.install}`);
+		if (found === "none") {
+			if (isInstalled)
+				throw new NoServer(`The language server for ${language.name} was installed, but isn't found.`);
+			await this.#install(language, location.machine, path, env, context);
+			this.#found.clear();
+			return this.at(conversation, path, context, true);
+		}
 		if (found === "unrooted")
 			throw new NoServer(
 				`${path} is in no ${language.name} project: none of ${language.roots.flat().join(", ")} is above it.`,

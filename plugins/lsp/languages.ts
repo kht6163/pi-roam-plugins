@@ -1,7 +1,7 @@
-// The languages and their servers, the preferred one first. Data, and where a server's program and folder are. A
-// server is never installed from here.
+// The languages and their servers, the preferred one first. Data, and where a server's program and folder are.
 import type { Context } from "@earendil-works/pi-roam/v1";
 import type { ExecutionEnv } from "@earendil-works/pi-roam/v1/worker";
+import { installedBins } from "./install.ts";
 
 export type Server = {
 	readonly program: string;
@@ -11,6 +11,8 @@ export type Server = {
 	readonly options?: object;
 	/** Knows nothing before it loaded the project, and looks through it anew after each change. */
 	readonly loads?: true;
+	/** Its program may be there without the server behind it. */
+	readonly hollow?: true;
 	/** What it is told when it asks for a section of its settings. */
 	readonly settings?: Readonly<Record<string, unknown>>;
 };
@@ -24,7 +26,13 @@ export type Language = {
 	/** Without one of `roots` the server knows too little and reports errors that aren't. */
 	readonly rooted?: true;
 	readonly servers: readonly Server[];
+	/** How a person gets one. */
 	readonly install: string;
+	/** How one is got for them, when it is missing; left out: they do it themselves. */
+	readonly installer?: {
+		readonly tool: "npm" | "go" | "brew" | "rustup";
+		readonly packages: readonly string[];
+	};
 };
 
 const NODE = ["node_modules/.bin"];
@@ -65,7 +73,9 @@ export const LANGUAGES: readonly Language[] = [
 				options: { preferences: { providePrefixAndSuffixTextForRename: false } },
 			},
 		],
-		install: "npm install -g typescript-language-server typescript",
+		// The server needs a TypeScript before 7; a project with its own uses that.
+		install: "npm install -g typescript-language-server typescript@6",
+		installer: { tool: "npm", packages: ["typescript-language-server", "typescript@6"] },
 	},
 	{
 		name: "Python",
@@ -81,6 +91,7 @@ export const LANGUAGES: readonly Language[] = [
 			{ program: "pylsp", args: [], own: VENV },
 		],
 		install: "npm install -g pyright",
+		installer: { tool: "npm", packages: ["pyright"] },
 	},
 	{
 		name: "Rust",
@@ -88,8 +99,11 @@ export const LANGUAGES: readonly Language[] = [
 		roots: [["Cargo.lock"], ["Cargo.toml"]],
 		rooted: true,
 		// Its own build folder: the agent's cargo never waits for it.
-		servers: [{ program: "rust-analyzer", args: [], loads: true, options: { cargo: { targetDir: true } } }],
+		servers: [
+			{ program: "rust-analyzer", args: [], loads: true, hollow: true, options: { cargo: { targetDir: true } } },
+		],
 		install: "rustup component add rust-analyzer",
+		installer: { tool: "rustup", packages: ["rust-analyzer"] },
 	},
 	{
 		name: "Go",
@@ -98,6 +112,7 @@ export const LANGUAGES: readonly Language[] = [
 		rooted: true,
 		servers: [{ program: "gopls", args: [] }],
 		install: "go install golang.org/x/tools/gopls@latest",
+		installer: { tool: "go", packages: ["golang.org/x/tools/gopls@latest"] },
 	},
 	{
 		name: "C, C++",
@@ -125,6 +140,7 @@ export const LANGUAGES: readonly Language[] = [
 		rooted: true,
 		servers: [{ program: "jdtls", args: [] }],
 		install: "brew install jdtls",
+		installer: { tool: "brew", packages: ["jdtls"] },
 	},
 	{
 		name: "Kotlin",
@@ -138,7 +154,8 @@ export const LANGUAGES: readonly Language[] = [
 			{ program: "kotlin-lsp", args: ["--stdio"] },
 			{ program: "kotlin-language-server", args: [] },
 		],
-		install: "brew install JetBrains/utils/kotlin-lsp",
+		install: "brew install --cask kotlin-lsp",
+		installer: { tool: "brew", packages: ["--cask", "kotlin-lsp"] },
 	},
 	{
 		name: "Ruby",
@@ -159,6 +176,7 @@ export const LANGUAGES: readonly Language[] = [
 			{ program: "phpactor", args: ["language-server"] },
 		],
 		install: "npm install -g intelephense",
+		installer: { tool: "npm", packages: ["intelephense"] },
 	},
 	{
 		name: "Dart",
@@ -175,6 +193,7 @@ export const LANGUAGES: readonly Language[] = [
 		rooted: true,
 		servers: [{ program: "lua-language-server", args: [] }],
 		install: "brew install lua-language-server",
+		installer: { tool: "brew", packages: ["lua-language-server"] },
 	},
 	{
 		name: "Zig",
@@ -182,14 +201,7 @@ export const LANGUAGES: readonly Language[] = [
 		roots: [["build.zig"]],
 		servers: [{ program: "zls", args: [] }],
 		install: "brew install zls",
-	},
-	{
-		name: "Vue",
-		files: { vue: "vue" },
-		roots: [["package-lock.json", "pnpm-lock.yaml", "yarn.lock", "bun.lock", "bun.lockb"], ["package.json"]],
-		rooted: true,
-		servers: [{ program: "vue-language-server", args: ["--stdio"], own: NODE }],
-		install: "npm install -g @vue/language-server",
+		installer: { tool: "brew", packages: ["zls"] },
 	},
 	{
 		name: "Svelte",
@@ -197,7 +209,8 @@ export const LANGUAGES: readonly Language[] = [
 		roots: [["package-lock.json", "pnpm-lock.yaml", "yarn.lock", "bun.lock", "bun.lockb"], ["package.json"]],
 		rooted: true,
 		servers: [{ program: "svelteserver", args: ["--stdio"], own: NODE }],
-		install: "npm install -g svelte-language-server",
+		install: "npm install -g svelte-language-server typescript@6",
+		installer: { tool: "npm", packages: ["svelte-language-server", "typescript@6"] },
 	},
 ];
 
@@ -248,7 +261,8 @@ export async function serverFor(
 		return files.find((_, index) => there[index]);
 	};
 	const homeFolder = await env.absolutePath("~", context);
-	const folders = foldersAbove(path, homeFolder.ok ? homeFolder.value : "/");
+	const home = homeFolder.ok ? homeFolder.value : "/";
+	const folders = foldersAbove(path, home);
 
 	let root: string | undefined;
 	for (const group of language.roots) {
@@ -265,8 +279,13 @@ export async function serverFor(
 		const { program, args, own = [], options, settings, loads = false } = server;
 		const file =
 			(await first(folders.flatMap((folder) => own.map((bin) => `${folder}/${bin}/${program}`)))) ??
-			(await onPath(program, env, context));
+			(await onPath(program, env, context)) ??
+			// TypeScript is there for another server's use.
+			(server === TSC
+				? undefined
+				: await first(installedBins(language, home).map((folder) => `${folder}/${program}`)));
 		if (file === undefined) continue;
+		if (server.hollow && (await output([file, "--version"], env, context, root)) === undefined) continue;
 		// Before 7, TypeScript's compiler is no language server.
 		if (server === TSC && !(await isNative(file, tsc, env, context))) continue;
 		return { language, root, argv: [file, ...args], options, settings, loads, venv };
@@ -274,11 +293,17 @@ export async function serverFor(
 	return "none";
 }
 
-async function output(argv: readonly string[], env: ExecutionEnv, context: Context): Promise<string | undefined> {
+async function output(
+	argv: readonly string[],
+	env: ExecutionEnv,
+	context: Context,
+	cwd?: string,
+): Promise<string | undefined> {
 	let text = "";
 	const ran = await env.exec(
 		argv,
 		{
+			...(cwd === undefined ? {} : { cwd }),
 			timeout: 15,
 			onOutput: (chunk, _context, { stream }) => {
 				if (stream === "stdout") text += chunk;

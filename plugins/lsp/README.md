@@ -12,27 +12,31 @@
 
 ## 언어
 
-세션이 일하는 컴퓨터에 언어 서버가 있어야 합니다. 프로젝트에 설치된 것을 먼저 쓰고, 없으면 `PATH`에서 찾습니다. 플러그인이 대신 설치하지는 않습니다.
+세션이 일하는 컴퓨터에서 프로젝트에 설치된 언어 서버를 먼저 찾고, 다음으로 `PATH`에서 찾습니다. 둘 다 없으면 에이전트가 그 언어의 파일을 처음 고치거나 찾을 때 자동으로 설치합니다.
 
-| 언어 | 언어 서버 | 설치 |
+| 언어 | 언어 서버 | 자동 설치 |
 | --- | --- | --- |
-| TypeScript, JavaScript | 프로젝트의 TypeScript 7 이상, `typescript-language-server` | `npm install -g typescript-language-server typescript` |
-| Python | `basedpyright`, `pyright`, `ty`, `pylsp` | `npm install -g pyright` |
-| Rust | `rust-analyzer` | `rustup component add rust-analyzer` |
-| Go | `gopls` | `go install golang.org/x/tools/gopls@latest` |
-| C, C++ | `clangd` | [clangd](https://clangd.llvm.org/installation) |
-| Swift | `sourcekit-lsp` | Xcode 명령줄 도구 |
-| Java | `jdtls` | `brew install jdtls` |
-| Kotlin | `kotlin-lsp`, `kotlin-language-server` | `brew install JetBrains/utils/kotlin-lsp` |
-| Ruby | `ruby-lsp`, `solargraph` | `gem install ruby-lsp` |
-| PHP | `intelephense`, `phpactor` | `npm install -g intelephense` |
-| Dart | `dart` | [Dart](https://dart.dev/get-dart) |
-| Lua | `lua-language-server` | `brew install lua-language-server` |
-| Zig | `zls` | `brew install zls` |
-| Vue | `vue-language-server` | `npm install -g @vue/language-server` |
-| Svelte | `svelteserver` | `npm install -g svelte-language-server` |
+| TypeScript, JavaScript | 프로젝트의 TypeScript 7 이상, `typescript-language-server` | npm |
+| Python | `basedpyright`, `pyright`, `ty`, `pylsp` | npm (`pyright`) |
+| Svelte | `svelteserver` | npm |
+| PHP | `intelephense`, `phpactor` | npm (`intelephense`) |
+| Go | `gopls` | go |
+| Rust | `rust-analyzer` | rustup |
+| Java | `jdtls` | Homebrew |
+| Kotlin | `kotlin-lsp`, `kotlin-language-server` | Homebrew (`kotlin-lsp`) |
+| Lua | `lua-language-server` | Homebrew |
+| Zig | `zls` | Homebrew |
+| C, C++ | `clangd` | 직접 설치: [clangd](https://clangd.llvm.org/installation) |
+| Swift | `sourcekit-lsp` | 직접 설치: Xcode 명령줄 도구 |
+| Ruby | `ruby-lsp`, `solargraph` | 직접 설치: `gem install ruby-lsp` |
+| Dart | `dart` | 직접 설치: [Dart](https://dart.dev/get-dart) |
 
-TypeScript, Python, Rust, C, Swift는 실제 언어 서버로 확인했습니다. 나머지는 확인하지 못했습니다.
+- npm과 go로 받은 것은 `~/.local/share/pi-language-servers`에 따로 둡니다. 전역 npm 패키지는 바뀌지 않습니다. 새로 받으려면 그 폴더를 지웁니다. 15분쯤 뒤부터 다시 필요할 때 설치합니다.
+- Homebrew와 rustup은 원래 쓰던 곳에 설치합니다. 필요한 프로그램도 함께 설치될 수 있습니다(예: Java는 `openjdk`).
+- 설치할 도구(npm 등)가 없거나 설치에 실패하면 에이전트가 이유를 알려 줍니다.
+- 자동 설치는 전역 설정의 **Code intelligence**에서 **없으면 설치하기**를 끄면 하지 않습니다.
+
+TypeScript, Python, Svelte, PHP, Go, Rust는 자동 설치까지, C와 Swift는 설치된 서버로 확인했습니다. 나머지는 확인하지 못했습니다.
 
 ## 알아 둘 것
 

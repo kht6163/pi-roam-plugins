@@ -28,6 +28,9 @@ for (const [name, viewport] of Object.entries({ PHONE, DESKTOP }))
 			await browser.wait(`!${isOn}`);
 			await browser.evaluate(`${toggle}.click()`);
 			await browser.wait(isOn);
+			await browser.wait(
+				`/없으면 설치하기|Install what is missing/.test(document.querySelector("[data-lsp-install]").closest("li, div").textContent)`,
+			);
 			await browser.wait(`document.querySelectorAll("[data-lsp-language]").length > 10`);
 		} finally {
 			await page.close(context);

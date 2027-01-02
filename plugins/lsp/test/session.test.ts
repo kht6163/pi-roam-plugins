@@ -1,7 +1,7 @@
 // The tools and the check in a session's worker: with TypeScript's own server, and a stand-in that tells errors by
 // itself as most others do.
 import assert from "node:assert/strict";
-import { chmod, mkdir, mkdtemp, readFile, realpath, rm, symlink, writeFile } from "node:fs/promises";
+import { chmod, mkdir, mkdtemp, readdir, readFile, realpath, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { afterEach, beforeEach, it } from "node:test";
@@ -39,6 +39,9 @@ const PLUGINS = [ROOT, builtInPlugin("tools"), builtInPlugin("environments")];
 let t: TestServer;
 let h: TestHarness;
 let folder: string;
+/** A home and programs of the test's own: nothing is installed on this machine. */
+let home: string;
+const { HOME, PATH } = process.env;
 
 const file = (name: string) => join(folder, name);
 const put = async (files: Record<string, string>) => {
@@ -68,10 +71,32 @@ const ask = async (verb: string, args: object) => {
 	return answer.startsWith("!") ? answer.slice(1) : JSON.parse(answer);
 };
 
+const program = async (name: string, script: string) => {
+	await writeFile(join(home, "bin", name), `#!/bin/sh\n${script}\n`);
+	await chmod(join(home, "bin", name), 0o755);
+};
+
+const turnOff = async (what: "setCheck" | "setInstall") =>
+	t.host.root(
+		async (ctx: Ctx<PiRoamPrincipal>) => {
+			const { list } = await ctx.get(ThingsList, { workspace: PI_WORKSPACE, kind: CodeKind.name, from: "" });
+			const { rows } = await until(list, (now) => now.rows.length > 0, within("the thing", ctx));
+			const at = { workspace: PI_WORKSPACE, thing: idOf(CodeKind, rows[0]!)! };
+			await withTicks(await ctx.get(CodeKind.contract, at), "edit")![what]({ on: false }, ctx);
+		},
+		context,
+		{ principal: await owner(t, context) },
+	);
+
 const PRICES = "export function total(prices: number[]): number {\n\treturn prices.length;\n}\n";
 const SHOP = 'import { total } from "./prices.js";\n\nexport const sum: number = total([1, 2]);\n';
 
 beforeEach(async () => {
+	home = await realpath(await mkdtemp(join(tmpdir(), "lsp-home-")));
+	await mkdir(join(home, "bin"));
+	await symlink(process.execPath, join(home, "bin/node"));
+	process.env.HOME = home;
+	process.env.PATH = `${join(home, "bin")}:/usr/bin:/bin`;
 	// Not below the home folder's parent, and its real path: servers answer with that.
 	folder = await realpath(await mkdtemp(join(tmpdir(), "lsp-")));
 	await put({
@@ -98,7 +123,10 @@ afterEach(async () => {
 		await h?.close(context);
 	} finally {
 		await t?.close(context);
+		process.env.HOME = HOME;
+		process.env.PATH = PATH;
 		await rm(folder, { recursive: true, force: true });
+		await rm(home, { recursive: true, force: true });
 	}
 });
 
@@ -174,35 +202,47 @@ it("renames in every file", async () => {
 	assert.equal(await readFile(file("src/shop.ts"), "utf8"), SHOP.replaceAll("total", "sumOf"));
 });
 
-it("waits for a server that tells errors by itself, and says when there is none", async () => {
-	await put({ "composer.json": "{}", "node_modules/.bin/intelephense": "" });
+it("installs a server that is missing, and waits for one that tells errors by itself", async () => {
 	const stand = fileURLToPath(new URL("stand-in.mjs", import.meta.url));
-	await writeFile(file("node_modules/.bin/intelephense"), `#!/bin/sh\nexec "${process.execPath}" "${stand}"\n`);
-	await chmod(file("node_modules/.bin/intelephense"), 0o755);
-	assert.match(await call("write", { path: "a.php", content: "fine\nbad\n" }), /a\.php:2:1 bad is bad/);
+	// What npm would bring, a moment later.
+	await program(
+		"npm",
+		`sleep 0.3; mkdir -p "$3/node_modules/.bin"; printf '#!/bin/sh\\nexec "${process.execPath}" "${stand}"\\n' > "$3/node_modules/.bin/intelephense"; chmod +x "$3/node_modules/.bin/intelephense"; echo "$@" >> "$HOME/asked"`,
+	);
+	const first = await call("write", { path: "a.php", content: "fine\nbad\n" });
+	assert.match(first, /No language server for PHP was here, so it is being installed now: intelephense with npm/);
+	assert.match(first, /a\.php:2:1 bad is bad/);
 	assert.doesNotMatch(await call("write", { path: "a.php", content: "fine\n" }), /Code intelligence/);
 	assert.deepEqual(await ask("problems", { path: "a.php" }), { problems: [] });
 	await writeFile(file("a.php"), "\nbad again\n");
 	const { problems } = await ask("problems", { path: "a.php" });
 	assert.deepEqual(problems, [{ severity: "error", line: 2, column: 1, text: "bad again is bad" }]);
+	assert.match(
+		await readFile(join(home, "asked"), "utf8"),
+		/^install --prefix \S+ --ignore-scripts .* intelephense\n$/,
+	);
+	assert.deepEqual(await readdir(join(home, ".local/share/pi-language-servers")), ["php"]);
+});
 
-	await put({ "build.zig": "" });
-	assert.match(await ask("problems", { path: "a.zig" }), /No language server for Zig is installed|can't be read/);
+it("says once why a server couldn't be installed, and goes on without it", async () => {
+	await program("npm", "echo 'npm error network' >&2; exit 1");
+	const first = await call("write", { path: "a.php", content: "bad\n" });
+	assert.match(first, /couldn't be installed: npm error network\nBy hand: npm install -g intelephense/);
+	assert.doesNotMatch(await call("write", { path: "a.php", content: "bad again\n" }), /Code intelligence/);
+	assert.match(await ask("problems", { path: "a.php" }), /npm error network/);
+	assert.deepEqual(await readdir(join(home, ".local/share/pi-language-servers")), []);
+});
+
+it("installs nothing once that is off", async () => {
+	await program("npm", 'touch "$HOME/asked"');
+	await turnOff("setInstall");
+	assert.doesNotMatch(await call("write", { path: "a.php", content: "bad\n" }), /Code intelligence/);
+	assert.match(await ask("problems", { path: "a.php" }), /No language server for PHP is installed/);
+	await assert.rejects(readFile(join(home, "asked")));
 });
 
 it("tells nothing once the check is off; the tools stay", async () => {
-	await t.host.root(
-		async (ctx: Ctx<PiRoamPrincipal>) => {
-			const { list } = await ctx.get(ThingsList, { workspace: PI_WORKSPACE, kind: CodeKind.name, from: "" });
-			const { rows } = await until(list, (now) => now.rows.length > 0, within("the thing", ctx));
-			const thing = idOf(CodeKind, rows[0]!)!;
-			const at = { workspace: PI_WORKSPACE, thing };
-			await withTicks(await ctx.get(CodeKind.contract, at), "edit")!.setCheck({ on: false }, ctx);
-			await h.held(thing, ({ ref }) => withTicks(ref as never, "use" as never) !== undefined, context);
-		},
-		context,
-		{ principal: await owner(t, context) },
-	);
+	await turnOff("setCheck");
 	assert.doesNotMatch(await call("write", { path: "src/new.ts", content: "missing();\n" }), /Code intelligence/);
 	assert.equal((await ask("problems", { path: "src/new.ts" })).problems.length, 1);
 });

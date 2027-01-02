@@ -14,7 +14,7 @@ import type { CodeKind } from "./contract.ts";
 import { LANGUAGES } from "./languages.ts";
 import { messages } from "./messages.ts";
 
-export const SETTINGS_READ = ["check"] as const;
+export const SETTINGS_READ = ["check", "install"] as const;
 
 type Props = Pick<ThingSettingsProps<typeof CodeKind, typeof SETTINGS_READ>, "held" | "readOnly">;
 
@@ -34,14 +34,23 @@ export function CodeSettings({ held, readOnly }: Props) {
 					label={t("check")}
 					onChange={(on) => action.run((ctx) => edit!.setCheck({ on }, ctx))}
 				/>
+				<SwitchRow
+					checked={held.data.install}
+					data={{ "data-lsp-install": "" }}
+					description={t("installLine")}
+					disabled={edit === undefined || action.pending}
+					label={t("install")}
+					onChange={(on) => action.run((ctx) => edit!.setInstall({ on }, ctx))}
+				/>
 			</RowList>
 			<ErrorLine text={action.error} />
 			<RowHeading>{t("languages")}</RowHeading>
 			<RowNote>{t("languagesLine")}</RowNote>
 			<RowList>
-				{LANGUAGES.map(({ name, servers }) => (
+				{LANGUAGES.map(({ name, servers, installer, install }) => (
 					<ValueRow
 						data={{ "data-lsp-language": name }}
+						{...(installer === undefined ? { description: t("byHand", install) } : {})}
 						key={name}
 						label={name}
 						value={servers.map(({ program }) => (program === "tsc" ? "tsc 7+" : program)).join(", ")}

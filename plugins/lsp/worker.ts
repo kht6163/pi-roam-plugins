@@ -13,9 +13,11 @@ export default defineFacet((host) => {
 	contribute(host, lspPlugin.id("code"), (self) => {
 		const harness = self.registry(SessionHarness);
 		const processes = self.registry(MachineProcesses);
+		let mayInstall = () => false;
 		const projects = new Projects(
 			() => harness.value ?? undefined,
 			() => processes.value,
+			() => mayInstall(),
 		);
 		self.onLive((ctx) => projects.watch(ctx));
 		const tools = codeTools(projects);
@@ -24,6 +26,7 @@ export default defineFacet((host) => {
 		thingHarness(self, CodeKind, (things) => {
 			const use = withTicks(things.at(-1)?.ref, "use");
 			isOn = () => use?.check.value === true;
+			mayInstall = () => use?.install.value === true;
 			if (use === undefined) return {};
 			return {
 				description:
